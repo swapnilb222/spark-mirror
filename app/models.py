@@ -3,9 +3,9 @@
 Naming: the *paper* profile is what a person says about themselves; the *twin* is how they act.
 """
 
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ---------------------------------------------------------------- people
 
@@ -97,6 +97,25 @@ class TurnOutput(BaseModel):
     signal_tags: list[SignalTag] = []
     vibe_delta: float = Field(default=0, ge=-1, le=1)
     dealbreaker_touched: str | None = None   # label of a dealbreaker the turn touched, if any
+
+    # Models sometimes invent a tag or overshoot the range. Losing the whole turn (thought, tags)
+    # to the speech-only fallback over one bad tag would hurt scoring more than ignoring the tag.
+    @field_validator("signal_tags", mode="before")
+    @classmethod
+    def _drop_unknown_tags(cls, tags):
+        if not isinstance(tags, list):
+            return []
+        known = set(get_args(SignalTag))
+        normalized = [t.strip().upper() for t in tags if isinstance(t, str)]
+        return list(dict.fromkeys(t for t in normalized if t in known))   # keep order, no repeats
+
+    @field_validator("vibe_delta", mode="before")
+    @classmethod
+    def _clamp_vibe(cls, value):
+        try:
+            return max(-1.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return 0.0
 
 
 class GuardrailEvent(BaseModel):
