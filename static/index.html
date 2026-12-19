@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blind Mirror</title>
+</head>
+<body>
+  <!-- Placeholder until P4 (UI). -->
+  <h1>Blind Mirror</h1>
+  <p>Your twin dates for you.</p>
+  <p id="mode">Checking mode…</p>
+  <script>
+    fetch("/api/health").then(r => r.json()).then(h => {
+      document.getElementById("mode").textContent = "Mode: " + h.mode;
+    });
+  </script>
+</body>
+</html>
