@@ -64,6 +64,7 @@ class MatchCandidate(BaseModel):
     name: str
     paper_score: float                 # 0..100, from paper profiles only (what people SAY)
     twin_score: float | None = None    # 0..100, behavioral fit between the twins (how people ACT)
+    twin_reasons: list[str] = []       # e.g. "+15 Dev needs reassurance; Noor gives it"
     status: Literal["eligible", "blocked_handshake", "filtered_preferences"]
     reason: str | None = None          # e.g. "Dealbreaker: Smoking"
     pick: Literal["paper", "twin"] | None = None   # which of the two dates this candidate gets

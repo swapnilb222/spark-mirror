@@ -1,0 +1,167 @@
+"""Matcher: the cast must produce the designed demo (paper pick fails, twin pick succeeds)."""
+
+import sys
+import types
+
+import pytest
+
+from app.db import load_personas
+from app.matcher import (extract_features, overlap, paper_score, pick_dates, rank_matches,
+                         twin_fit)
+from app.models import HandshakeResult, MatchCandidate, Persona
+
+
+def dealbreaker_handshake(a: Persona, b: Persona) -> HandshakeResult:
+    """Stand-in for app.handshake: fails on the first self-reported fact either side rejects."""
+    for asker, responder in ((a, b), (b, a)):
+        for d in asker.dealbreakers:
+            if responder.facts.get(d.fact) is d.rejects:
+                return HandshakeResult(passed=False, exchanges=[], failed_on=d.label)
+    return HandshakeResult(passed=True, exchanges=[])
+
+
+@pytest.fixture(autouse=True)
+def fake_handshake(monkeypatch):
+    # The matcher imports app.handshake lazily, so a fake module keeps these tests independent.
+    module = types.ModuleType("app.handshake")
+    module.run_handshake = dealbreaker_handshake
+    monkeypatch.setitem(sys.modules, "app.handshake", module)
+
+
+def load_cast() -> dict[str, Persona]:
+    return {p["id"]: Persona.model_validate(p) for p in load_personas()}
+
+
+@pytest.fixture(scope="module")
+def cast() -> dict[str, Persona]:
+    return load_cast()
+
+
+def ranked(cast, human_id):
+    return {c.persona_id: c for c in rank_matches(cast[human_id], list(cast.values()))}
+
+
+# ---------------------------------------------------------------- paper score
+
+def test_overlap_is_symmetric_and_case_insensitive():
+    assert overlap(["Travel", "music"], ["travel"]) == overlap(["travel"], ["travel", "MUSIC"])
+    assert overlap([], ["x"]) == 0.0
+    assert overlap(["a", "b"], ["a", "b"]) == 1.0
+
+
+def test_paper_score_rewards_matching_self_descriptions_most(cast):
+    # Leo and Priya share the same values/interests overlap with Maya; only self-traits differ.
+    assert paper_score(cast["maya"], cast["leo"]) == 94
+    assert paper_score(cast["maya"], cast["priya"]) == 59
+
+
+def test_paper_score_is_symmetric(cast):
+    assert paper_score(cast["dev"], cast["noor"]) == paper_score(cast["noor"], cast["dev"])
+
+
+# ---------------------------------------------------------------- twin features and fit
+
+def test_leo_is_not_mistaken_for_a_planner(cast):
+    # "Plans are just suggestions" must not trigger the planner feature.
+    leo = extract_features(cast["leo"])
+    assert "plans_ahead" not in leo.flags
+    assert {"avoids_structure", "laughs_off_problems"} <= leo.flags
+
+
+def test_twin_fit_explains_every_point(cast):
+    score, reasons = twin_fit(cast["maya"], cast["leo"])
+    assert score == 50 + sum(int(r.split()[0]) for r in reasons)
+    assert any("laughs them off" in r for r in reasons)
+
+
+def test_twin_fit_rewards_needs_met_and_punishes_mirrors(cast):
+    assert twin_fit(cast["dev"], cast["noor"])[0] > 80
+    tess_score, tess_reasons = twin_fit(cast["dev"], cast["tess"])
+    assert tess_score < 40
+    assert any("mirrors" in r for r in tess_reasons)
+
+
+def test_twin_score_is_clamped(cast):
+    for a in cast.values():
+        for b in cast.values():
+            assert 0 <= twin_fit(a, b)[0] <= 100
+
+
+# ---------------------------------------------------------------- ranking: Maya
+
+def test_maya_pool_statuses(cast):
+    c = ranked(cast, "maya")
+    assert {k for k, v in c.items() if v.status == "eligible"} == {"leo", "priya"}
+    assert c["sam"].status == "blocked_handshake"
+    assert c["sam"].reason == "Dealbreaker: Smoking"
+    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"zara", "noor", "tess"}
+
+
+def test_maya_paper_picks_leo_twin_picks_priya(cast):
+    candidates = rank_matches(cast["maya"], list(cast.values()))
+    assert pick_dates(candidates) == ("leo", "priya")
+    by_id = {c.persona_id: c for c in candidates}
+    assert by_id["leo"].pick == "paper" and by_id["priya"].pick == "twin"
+    assert by_id["leo"].paper_score > by_id["priya"].paper_score
+    assert by_id["priya"].twin_score > by_id["leo"].twin_score
+
+
+def test_blocked_match_keeps_paper_score_but_has_no_twin_score(cast):
+    sam = ranked(cast, "maya")["sam"]
+    assert sam.paper_score > 80 and sam.twin_score is None
+
+
+def test_ranking_is_paper_desc_with_filtered_last(cast):
+    candidates = rank_matches(cast["maya"], list(cast.values()))
+    scored = [c.paper_score for c in candidates if c.status != "filtered_preferences"]
+    assert scored == sorted(scored, reverse=True)
+    assert candidates[-1].status == "filtered_preferences"
+    assert {"maya", "dev"}.isdisjoint(c.persona_id for c in candidates)   # only role "match"
+
+
+# ---------------------------------------------------------------- ranking: Dev
+
+def test_dev_pool_statuses(cast):
+    c = ranked(cast, "dev")
+    assert {k for k, v in c.items() if v.status == "eligible"} == {"zara", "noor", "tess"}
+    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"leo", "priya", "sam"}
+
+
+def test_dev_twin_picks_noor_and_tess_is_the_chameleon(cast):
+    c = ranked(cast, "dev")
+    assert c["noor"].paper_score < c["zara"].paper_score
+    assert c["tess"].paper_score >= 75 and c["tess"].twin_score < 40
+    assert c["noor"].twin_score == max(v.twin_score for v in c.values() if v.twin_score is not None)
+
+
+def tess_outscores_zara_on_paper() -> bool:
+    people = load_cast()
+    return paper_score(people["dev"], people["tess"]) >= paper_score(people["dev"], people["zara"])
+
+
+@pytest.mark.xfail(tess_outscores_zara_on_paper(), strict=True,
+                   reason="data: Tess's paper overlaps Dev's at least as much as Zara's on every "
+                          "field; needs the Tess persona edit proposed to the lead")
+def test_dev_paper_picks_zara(cast):
+    assert pick_dates(rank_matches(cast["dev"], list(cast.values()))) == ("zara", "noor")
+
+
+# ---------------------------------------------------------------- pick_dates edge cases
+
+def candidate(pid, paper, twin, status="eligible"):
+    return MatchCandidate(persona_id=pid, name=pid, paper_score=paper, twin_score=twin, status=status)
+
+
+def test_twin_pick_excludes_the_paper_pick_even_if_it_fits_best():
+    picks = pick_dates([candidate("a", 90, 95), candidate("b", 60, 70), candidate("c", 70, 40)])
+    assert picks == ("a", "b")
+
+
+def test_single_eligible_candidate_gets_both_picks():
+    only = [candidate("a", 90, 20), candidate("x", 99, None, "blocked_handshake")]
+    assert pick_dates(only) == ("a", "a")
+
+
+def test_no_eligible_candidates_raises():
+    with pytest.raises(ValueError):
+        pick_dates([candidate("x", 99, None, "blocked_handshake")])

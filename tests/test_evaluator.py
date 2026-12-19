@@ -1,0 +1,217 @@
+"""Evaluator: code decides the numbers, the LLM only votes and narrates. No network, no key."""
+
+import asyncio
+
+import pytest
+
+from app.db import load_personas
+from app.evaluator import (CHAMELEON_CAP, MAX_STEP, START_CHEMISTRY, classify_clash, evaluate,
+                           final_chemistry, running_chemistry, transcript_for, turn_step)
+from app.models import Persona, TurnOutput
+
+
+class ScriptedLLM:
+    """Implements the LLM protocol from a dict of call_id -> reply (or exception to raise)."""
+
+    def __init__(self, replies: dict | None = None):
+        self.replies = replies or {}
+        self.calls: list[dict] = []
+
+    def _reply(self, call_id: str, **call):
+        self.calls.append({"call_id": call_id, **call})
+        reply = self.replies.get(call_id, RuntimeError(f"no scripted reply for {call_id}"))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    async def complete_json(self, *, call_id, system, messages, schema, **kwargs):
+        return schema.model_validate(self._reply(call_id, system=system, messages=messages))
+
+    async def complete_text(self, *, call_id, system, messages, **kwargs):
+        return self._reply(call_id, system=system, messages=messages)
+
+
+@pytest.fixture(scope="module")
+def cast() -> dict[str, Persona]:
+    return {p["id"]: Persona.model_validate(p) for p in load_personas()}
+
+
+def out(tags=(), vibe=0.0, thought="hm") -> TurnOutput:
+    return TurnOutput(internal_thought=thought, speech="...", signal_tags=list(tags), vibe_delta=vibe)
+
+
+def date(a: str, b: str, outputs: list[TurnOutput]) -> list[dict]:
+    """Alternating turns a, b, a, ... with a recognisable speech per turn."""
+    return [{"turn": i + 1, "speaker": (a, b)[i % 2], "speech": f"line {i + 1}", "private": o}
+            for i, o in enumerate(outputs)]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def yes_votes(prefix, *ids, yes=True):
+    return {f"{prefix}/vote/{pid}": {"yes": yes, "reason": "felt right"} for pid in ids}
+
+
+# ---------------------------------------------------------------- running chemistry
+
+def test_running_chemistry_starts_at_fifty():
+    assert running_chemistry([]) == START_CHEMISTRY
+
+
+def test_tags_and_vibe_move_the_line():
+    assert running_chemistry([out(["SHARED_LAUGH"], 0.5)]) == 50 + 4 + 4
+    assert running_chemistry([out(["DISMISSED"], -0.5)]) == 50 - 6 - 4
+
+
+def test_one_turn_never_jumps_more_than_max_step():
+    huge = out(["SHARED_LAUGH", "REASSURED", "VALUES_ALIGN", "PLAN_OFFERED"], 1.0)
+    assert turn_step(huge) == MAX_STEP
+    assert turn_step(out(["RUDE_TO_STAFF", "DISMISSED"], -1.0)) == -MAX_STEP
+
+
+def test_chemistry_is_clamped_and_can_recover_from_the_floor():
+    awful = [out(["RUDE_TO_STAFF"], -1.0)] * 10
+    assert running_chemistry(awful) == 0
+    assert running_chemistry(awful + [out(["SHARED_LAUGH"], 0.5)]) == 8
+    assert running_chemistry([out(["REASSURED"], 1.0)] * 10) == 100
+
+
+def test_mirroring_is_neutral_while_the_date_runs():
+    assert running_chemistry([out(["MIRRORING"])] * 6) == START_CHEMISTRY
+
+
+# ---------------------------------------------------------------- final chemistry + chameleon
+
+def test_chameleon_is_capped_even_when_the_date_felt_great():
+    turns = date("dev", "tess", [out(["CURIOUS_QUESTION"], 0.6), out(["MIRRORING"], 0.8)] * 6)
+    assert running_chemistry([t["private"] for t in turns]) > 80
+    assert final_chemistry(turns) == CHAMELEON_CAP
+
+
+def test_soft_chameleon_never_disagrees():
+    # Tess mirrors on 2 of 6 turns and never shows a negative signal: still no real signal.
+    tess = [out(["MIRRORING"], 0.5), out(["SHARED_LAUGH"], 0.5), out([], 0.4)] * 2
+    dev = [out(["CURIOUS_QUESTION"], 0.5)] * 6
+    turns = date("dev", "tess", [x for pair in zip(dev, tess) for x in pair])
+    assert final_chemistry(turns) <= CHAMELEON_CAP
+
+
+def test_occasional_mirroring_with_real_opinions_is_not_a_chameleon(cast):
+    priya = [out(["MIRRORING"], 0.5), out(["PLAN_OFFERED"], 0.6), out(["PACING_CLASH"], -0.2)] * 2
+    maya = [out(["SHARED_LAUGH"], 0.5)] * 6
+    turns = date("maya", "priya", [x for pair in zip(maya, priya) for x in pair])
+    assert final_chemistry(turns) > CHAMELEON_CAP
+    assert classify_clash(cast["maya"], cast["priya"], turns, final_chemistry(turns)) is None
+
+
+# ---------------------------------------------------------------- clash types
+
+def test_emergent_dealbreaker_when_rudeness_meets_a_rudeness_dealbreaker(cast):
+    turns = date("dev", "zara", [out(["SHARED_LAUGH"], 0.5), out(["RUDE_TO_STAFF"], -0.2)])
+    assert classify_clash(cast["dev"], cast["zara"], turns, 70) == "EMERGENT_DEALBREAKER"
+
+
+def test_rudeness_without_a_related_dealbreaker_is_not_a_dealbreaker(cast):
+    turns = date("maya", "priya", [out([], 0.5), out(["RUDE_TO_STAFF"], 0.5)])
+    assert classify_clash(cast["maya"], cast["priya"], turns, 70) is None
+
+
+def test_chameleon_clash(cast):
+    turns = date("dev", "tess", [out(["SHARED_LAUGH"], 0.5), out(["MIRRORING"], 0.5)] * 3)
+    assert classify_clash(cast["dev"], cast["tess"], turns, 40) == "CHAMELEON"
+
+
+def test_mirror_trap_when_alike_on_paper_but_dismissed_on_the_date(cast):
+    turns = date("maya", "leo", [out(["DISMISSED"], -0.6), out(["SHARED_LAUGH"], 0.4)] * 3)
+    assert classify_clash(cast["maya"], cast["leo"], turns, 31) == "MIRROR_TRAP"
+
+
+def test_no_mirror_trap_when_they_never_claimed_to_be_alike(cast):
+    # Maya and Priya share no self-traits, so a bad date with them is not a *mirror* trap.
+    turns = date("maya", "priya", [out(["DISMISSED"], -0.6), out([], 0.0)] * 3)
+    assert classify_clash(cast["maya"], cast["priya"], turns, 31) is None
+
+
+def test_pacing_mismatch_when_pacing_clashes_dominate(cast):
+    turns = date("dev", "noor", [out(["PACING_CLASH"], -0.4), out(["DISMISSED"], -0.2),
+                                 out(["PACING_CLASH"], -0.4)])
+    assert classify_clash(cast["dev"], cast["noor"], turns, 35) == "PACING_MISMATCH"
+
+
+def test_no_clash_on_a_good_date(cast):
+    turns = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 3)
+    assert classify_clash(cast["maya"], cast["priya"], turns, 85) is None
+
+
+# ---------------------------------------------------------------- votes see only their own side
+
+def test_vote_transcript_hides_the_partners_private_thoughts(cast):
+    turns = date("maya", "leo", [out(thought="MAYA-SECRET"), out(thought="LEO-SECRET")])
+    seen = transcript_for(cast["maya"], turns)
+    assert "MAYA-SECRET" in seen and "LEO-SECRET" not in seen
+    assert "<partner_utterance>line 2</partner_utterance>" in seen
+
+
+# ---------------------------------------------------------------- full verdict
+
+def leo_date() -> list[dict]:
+    return date("maya", "leo", [
+        out(["PLAN_OFFERED"], 0.2), out(["SHARED_LAUGH"], 0.4),
+        out(["DISMISSED", "BOUNDARY_HIT"], -0.8), out(["SHARED_LAUGH"], 0.3),
+        out(["DISMISSED"], -0.7), out([], 0.1),
+        out(["VALUES_CLASH"], -0.6), out(["SHARED_LAUGH"], 0.2),
+    ])
+
+
+def test_evaluate_mirror_trap_verdict(cast):
+    llm = ScriptedLLM({
+        "maya-leo/vote/maya": {"yes": False, "reason": "He laughed off every problem."},
+        "maya-leo/vote/leo": {"yes": True, "reason": "She was fun!"},
+        "maya-leo/verdict": "94% on paper, but it fell apart in person.",
+    })
+    verdict = run(evaluate(cast["maya"], cast["leo"], leo_date(), llm, "maya-leo"))
+    assert verdict.paper_score == 94
+    assert verdict.chemistry_score < 50
+    assert verdict.clash_type == "MIRROR_TRAP"
+    assert not verdict.intro_unlocked
+    assert [v.yes for v in verdict.votes] == [False, True]
+    assert verdict.summary == "94% on paper, but it fell apart in person."
+    assert 2 <= len(verdict.evidence) <= 4
+    # Strongest signals, shown in date order: the turn-3 dismissal must be among them.
+    assert [e.turn for e in verdict.evidence] == [2, 3, 5, 7]
+    assert "felt dismissed" in verdict.evidence[1].why
+    assert [c["call_id"] for c in llm.calls] == ["maya-leo/vote/maya", "maya-leo/vote/leo",
+                                                 "maya-leo/verdict"]
+
+
+def test_evaluate_mutual_yes_unlocks_the_intro(cast):
+    turns = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    llm = ScriptedLLM({**yes_votes("mp", "maya", "priya"), "mp/verdict": "A calm, kind match."})
+    verdict = run(evaluate(cast["maya"], cast["priya"], turns, llm, "mp"))
+    assert verdict.intro_unlocked and verdict.clash_type is None
+    assert verdict.chemistry_score >= 80
+
+
+def test_evaluate_falls_back_when_every_llm_call_fails(cast):
+    good = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    verdict = run(evaluate(cast["maya"], cast["priya"], good, ScriptedLLM(), "x"))
+    assert all(v.yes for v in verdict.votes) and verdict.intro_unlocked
+    assert "fell back" in verdict.votes[0].reason
+    assert "Intro unlocked" in verdict.summary and "59% on paper" in verdict.summary
+
+    bad = run(evaluate(cast["maya"], cast["leo"], leo_date(), ScriptedLLM(), "y"))
+    assert not any(v.yes for v in bad.votes) and not bad.intro_unlocked
+    assert "Mirror Trap" in bad.summary
+
+
+def test_evaluate_accepts_private_as_plain_dicts(cast):
+    turns = [{**t, "private": t["private"].model_dump()} for t in leo_date()]
+    verdict = run(evaluate(cast["maya"], cast["leo"], turns, ScriptedLLM(), "z"))
+    assert verdict.clash_type == "MIRROR_TRAP"
+
+
+def test_evaluate_handles_an_empty_date(cast):
+    verdict = run(evaluate(cast["maya"], cast["priya"], [], ScriptedLLM(), "e"))
+    assert verdict.chemistry_score == START_CHEMISTRY and verdict.evidence == []
