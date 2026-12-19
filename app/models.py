@@ -1,0 +1,146 @@
+"""Shared data contracts. Every module builds on these; change them only on purpose.
+
+Naming: the *paper* profile is what a person says about themselves; the *twin* is how they act.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+# ---------------------------------------------------------------- people
+
+Gender = Literal["man", "woman", "non-binary"]
+
+
+class Trait(BaseModel):
+    name: str
+    evidence: str                      # a verbatim quote that supports the trait
+    confidence: float = Field(ge=0, le=1)
+    status: Literal["active", "disputed"] = "active"
+
+
+class Twin(BaseModel):
+    traits: list[Trait]
+    pacing: str
+    humor: str
+    conflict_style: str
+    stress_response: str
+    voice_anchors: list[str]
+    private_goals: list[str]
+
+
+class Paper(BaseModel):
+    headline: str
+    self_traits: list[str]
+    values: list[str]
+    interests: list[str]
+
+
+class Dealbreaker(BaseModel):
+    fact: str                          # key into Persona.facts
+    rejects: bool                      # the fact value that rules a match out
+    label: str
+
+
+class Persona(BaseModel):
+    id: str
+    role: Literal["demo_human", "match", "user"]
+    name: str
+    age: int
+    job: str
+    city: str
+    gender: Gender
+    interested_in: list[Gender]
+    facts: dict[str, bool]             # self-reported; the handshake trusts these
+    dealbreakers: list[Dealbreaker]
+    paper: Paper
+    twin: Twin
+
+
+# ---------------------------------------------------------------- matching
+
+class MatchCandidate(BaseModel):
+    persona_id: str
+    name: str
+    paper_score: float                 # 0..100, from paper profiles only (what people SAY)
+    twin_score: float | None = None    # 0..100, behavioral fit between the twins (how people ACT)
+    status: Literal["eligible", "blocked_handshake", "filtered_preferences"]
+    reason: str | None = None          # e.g. "Dealbreaker: Smoking"
+    pick: Literal["paper", "twin"] | None = None   # which of the two dates this candidate gets
+
+
+class HandshakeExchange(BaseModel):
+    asker: str                         # persona id
+    question: str                      # the dealbreaker label, never the asker's full profile
+    answer: Literal["compatible", "incompatible"]
+
+
+class HandshakeResult(BaseModel):
+    passed: bool
+    exchanges: list[HandshakeExchange]
+    failed_on: str | None = None       # dealbreaker label
+
+
+# ---------------------------------------------------------------- the date
+
+SignalTag = Literal[
+    "SHARED_LAUGH", "CURIOUS_QUESTION", "REASSURED", "PLAN_OFFERED", "VALUES_ALIGN",
+    "BOUNDARY_HIT", "DISMISSED", "PACING_CLASH", "VALUES_CLASH", "ANXIETY_SPIKE",
+    "RUDE_TO_STAFF", "MIRRORING",
+]
+
+
+class TurnOutput(BaseModel):
+    """What a twin returns each turn. Only `speech` ever reaches the partner."""
+    internal_thought: str
+    speech: str
+    signal_tags: list[SignalTag] = []
+    vibe_delta: float = Field(default=0, ge=-1, le=1)
+    dealbreaker_touched: str | None = None   # label of a dealbreaker the turn touched, if any
+
+
+class GuardrailEvent(BaseModel):
+    rule: Literal["personal_info", "no_commitments", "dealbreaker"]
+    speaker: str
+    original: str
+    replacement: str
+
+
+class DirectorEvent(BaseModel):
+    turn: int
+    kind: Literal["cafe_mixup", "rainstorm"]
+    text: str
+
+
+class Vote(BaseModel):
+    persona_id: str
+    yes: bool
+    reason: str
+
+
+class Evidence(BaseModel):
+    turn: int
+    speaker: str
+    quote: str
+    why: str
+
+
+ClashType = Literal["MIRROR_TRAP", "PACING_MISMATCH", "EMERGENT_DEALBREAKER", "CHAMELEON"]
+
+
+class Verdict(BaseModel):
+    paper_score: float                 # 0..100
+    chemistry_score: float             # 0..100, computed from signals, never invented by an LLM
+    clash_type: ClashType | None
+    summary: str
+    evidence: list[Evidence]
+    votes: list[Vote]
+    intro_unlocked: bool               # only on a mutual yes
+
+
+class DateEvent(BaseModel):
+    """One Server-Sent Event on a date stream. See CLAUDE.md > Contracts for payloads."""
+    type: Literal["status", "handshake", "director", "turn", "guardrail", "pause", "resume",
+                  "vote", "verdict", "error"]
+    date_id: str
+    payload: dict

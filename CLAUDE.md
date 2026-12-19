@@ -1,6 +1,11 @@
 # Blind Mirror — Code Olympics Winter 2026
 
-Living design doc. Updated as decisions are made in conversation. **Status: design locked; starting P0.**
+Living design doc. Updated as decisions are made in conversation. **Status: P0 done (commit bdd1042); next P1 (date engine). Needs a Groq key in `.env`.**
+
+## Commands
+- Setup: `python -m venv .venv` then `.venv\Scripts\python -m pip install -r requirements.txt`
+- Run: `.venv\Scripts\python -m uvicorn app.main:app --reload` → http://127.0.0.1:8000
+- Test: `.venv\Scripts\python -m pytest -q`
 The Gemini notes (`blind-mirror-ai-dating-app-discussion-notes.md`) are background only; this file wins.
 
 ## Hackathon constraints (from the brief)
@@ -40,7 +45,7 @@ The hook for judges: **"94% match on paper, failed in person"** — and the app 
 | Twin control | **Dispute, don't edit**: "That's not me" flags a trait as disputed; the companion re-tests it later in natural chat; evidence decides. User can never write to the twin directly. Dealbreakers excepted (user-owned) |
 | Dating preferences | Each person sets **gender** (man / woman / non-binary) and **interested in** (men / women / everyone). Matching is **mutual**: both must be interested in each other's gender. Applied as a filter before the handshake |
 | Geography | **No geo restriction**: one global pool. City/country is shown for flavour; twins may mention a city but never an exact location (guardrail) |
-| Dates per demo | **Two, running concurrently**: the top paper match (fails) and a lower-ranked match (succeeds) → second hook: "the app found the match the paper missed" |
+| Dates per demo | **Two, running concurrently**: the **paper's pick** (top paper score, fails) and the **twin's pick** (best behavioral fit among the other eligible matches, computed in code; succeeds) → "Your profile picked Leo. Your twin picked Priya." |
 | Relay input | **Quick-reply chips (2–3) + free text**; each chip = one recorded branch; free text is mapped to a chip by keywords in replay, read by the LLM in live mode |
 | No-key onboarding | Judge **picks one of 2–3 pre-recorded demo humans** and watches their onboarding replay. Live mode (Groq key) lets them chat as themselves |
 | Seeded personas | 6, each with **both** a paper profile and a behavioral twin. The top paper match has a deliberate paper↔twin gap that clashes with the demo human, so the hook appears honestly |
@@ -166,7 +171,70 @@ static/                   index.html, app.js (Alpine), Tailwind + Chart.js via C
 scripts/record.py         live run → recording
 tests/                    pytest
 ```
-Environment: Python 3.12, git available. `gh` CLI **not** installed → create the GitHub repo on the web.
+Environment: Python 3.12, git available. `gh` CLI **not** installed.
+Remote: `origin` = https://github.com/swapnilb222/blind-mirror.git (branch `main`). **Private for now → make public before submitting.**
+
+## Contracts (shared by all modules — change only on purpose)
+- **Schemas:** `app/models.py` (Persona, Trait, Twin, Paper, MatchCandidate, Handshake*, TurnOutput,
+  GuardrailEvent, DirectorEvent, Vote, Evidence, Verdict, DateEvent).
+- **LLM:** `app/llm.py` — `LLM.complete_json(call_id, system, messages, schema)` and
+  `complete_text(...)`; `get_llm()`. `call_id` is deterministic (e.g. `maya-leo/turn-03/maya`;
+  after a relay answer `maya-leo/b1/turn-04/leo`) so live runs record and replay exactly.
+- **Recordings:** `data/recordings/<name>.json` = `{ "<call_id>": <raw model reply string>, ... }`.
+
+### Cross-module functions (signatures are the contract)
+```python
+# app/handshake.py   (pure code, no LLM)
+def run_handshake(a: Persona, b: Persona) -> HandshakeResult
+# app/matcher.py
+def rank_matches(human: Persona, pool: list[Persona]) -> list[MatchCandidate]   # sorted by paper_score desc
+def pick_dates(candidates: list[MatchCandidate]) -> tuple[str, str]              # (paper_pick_id, twin_pick_id)
+# app/evaluator.py
+def running_chemistry(outputs: list[TurnOutput]) -> float                         # 0..100, pure code
+async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_prefix: str) -> Verdict
+#   turns = [{turn, speaker, speech, private: TurnOutput}]; votes via LLM, scores via code
+# app/orchestrator.py
+async def run_date(date_id: str, a: Persona, b: Persona, llm: LLM,
+                   emit: Callable[[DateEvent], Awaitable[None]],
+                   ask_human: Callable[[str, str, list[str], float], Awaitable[tuple[str, str]]]) -> Verdict
+#   ask_human(date_id, question, chips, timeout_s) -> (answer, "human"|"timeout")
+# app/companion.py
+async def companion_reply(state: CompanionState, user_text: str, llm: LLM) -> CompanionReply
+def paper_twin_gaps(paper: Paper, twin: Twin) -> list[dict]                     # [{says, acts, evidence}]
+```
+
+### Module ownership (parallel build, 19 Dec)
+| Owner | Files |
+|---|---|
+| Agent LLM | `app/llm.py`, `tests/test_llm.py` |
+| Agent Engine | `app/orchestrator.py`, `app/guardrails.py`, `app/handshake.py`, `app/prompts.py`, `app/cli.py`, their tests |
+| Agent Scoring | `app/matcher.py`, `app/evaluator.py`, their tests |
+| Agent Companion | `app/companion.py`, `data/onboarding/*.json`, its tests |
+| Agent UI | `static/**` |
+| Lead (main session) | `app/models.py`, `app/main.py`, `app/db.py`, `data/personas.json`, `CLAUDE.md`, integration, commits |
+
+### HTTP API (served by `app/main.py`)
+| Method + path | Returns |
+|---|---|
+| `GET /api/health` | `{ok, mode}` |
+| `GET /api/demo-humans` | `[{id, name, age, job, city, paper}]` |
+| `GET /api/onboarding/{persona_id}/stream` | SSE: companion chat replay (`message`, `trait`, `accuracy`, `done`) |
+| `POST /api/companion/{persona_id}/chat` `{text}` | `{reply, new_traits, accuracy}` (live mode) |
+| `POST /api/twin/{persona_id}/dispute` `{trait}` | `{trait}` with status `disputed` |
+| `GET /api/twin/{persona_id}` | `{paper, twin, gaps: [{says, acts, evidence}]}` |
+| `GET /api/matches/{persona_id}` | `[MatchCandidate]` sorted by paper score |
+| `POST /api/dates` `{persona_id}` | `{date_ids: [paper_pick, twin_pick]}` |
+| `GET /api/dates/stream?ids=a,b` | SSE of `DateEvent` for both dates, interleaved |
+| `POST /api/relay/{date_id}/answer` `{answer}` | `{ok}` |
+
+### DateEvent payloads (`type` → `payload`)
+- `status` → `{state: "running"|"awaiting_human"|"done", partner: {id, name, city}, paper_score}`
+- `handshake` → `HandshakeResult`
+- `director` → `DirectorEvent`
+- `turn` → `{turn, speaker, speaker_name, speech, private: TurnOutput, chemistry: 0..100}`
+- `guardrail` → `GuardrailEvent`
+- `pause` → `{turn, question, chips: [str], deadline_s}`; `resume` → `{turn, answer, source: "human"|"timeout"}`
+- `vote` → `Vote`; `verdict` → `Verdict`; `error` → `{message}`
 
 ## Build plan (~23 h + 2 h buffer)
 Principle: **engine in a terminal first, UI second.** The riskiest question, whether the LLM twins
