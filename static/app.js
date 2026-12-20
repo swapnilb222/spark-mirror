@@ -737,7 +737,7 @@ function cachedSvgUrl(key, build) {
 // The seeded cast has hand-picked portraits (static/avatars/, "Lorelei" by Lisa Wischofsky via
 // DiceBear, CC0), chosen to fit each character. Anyone else (a live-mode user) gets the
 // generated avatar below.
-const CAST_PORTRAITS = new Set(['maya', 'dev', 'leo', 'pranav', 'sam', 'zara', 'noor', 'tess']);
+const CAST_PORTRAITS = new Set(['maya', 'dev', 'leo', 'pranav', 'sam', 'zara', 'noor', 'tess', 'clara']);
 
 /**
  * Image URL for an <img src>. Generated avatars are data-URIs: safer than injecting markup.

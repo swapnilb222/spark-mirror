@@ -8,22 +8,25 @@ companion states).
 import asyncio
 import copy
 import json
+import mimetypes
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import accounts
 from app.companion import (CompanionState, build_twin, companion_reply, dispute_trait,
                            load_onboarding, paper_twin_gaps, state_from_persona)
-from app.db import db_path, init_db, load_personas
+from app.db import db_path, init_db, load_personas, user_personas
 from app.privacy import masks_for, public_candidate, reveal_payload
 from app.dates import DateHub
 from app.llm import get_llm
 from app.matcher import pick_dates, rank_matches
+from app.photo_gate import photo_url
 from app.models import Persona
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -37,16 +40,19 @@ ONBOARDING_STEP_DELAY_S = 0.05
 async def lifespan(app: FastAPI):
     app.state.db = init_db(db_path())
     app.state.llm = get_llm()
-    app.state.personas = {p["id"]: Persona(**p) for p in load_personas()}
+    app.state.personas = {p["id"]: Persona(**p)
+                          for p in [*load_personas(), *user_personas(app.state.db)]}
     app.state.companions: dict[str, CompanionState] = {}
     app.state.dates = DateHub(app.state.db, app.state.llm)
     app.state.date_masks = {}          # date_id -> privacy.Mask for the partner (app/privacy.py)
+    accounts.init_accounts(app)
     yield
     await app.state.dates.shutdown()
     app.state.db.close()
 
 
 app = FastAPI(title="Spark Mirror", lifespan=lifespan)
+app.include_router(accounts.router)
 
 
 # ---------------------------------------------------------------- helpers
@@ -114,7 +120,7 @@ class ChatIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
-@app.post("/api/companion/{persona_id}/chat")
+@app.post("/api/companion/{persona_id}/chat", dependencies=[Depends(accounts.require_owner)])
 async def companion_chat(persona_id: str, body: ChatIn):
     if app.state.llm.mode != "live":
         raise HTTPException(409, "Chatting with the companion needs live mode (an API key). "
@@ -130,7 +136,7 @@ class DisputeIn(BaseModel):
     trait: str = Field(min_length=1, max_length=200)
 
 
-@app.get("/api/twin/{persona_id}")
+@app.get("/api/twin/{persona_id}", dependencies=[Depends(accounts.require_owner)])
 def twin(persona_id: str):
     persona = persona_or_404(persona_id)
     current = current_twin(persona)
@@ -139,7 +145,7 @@ def twin(persona_id: str):
             "gaps": paper_twin_gaps(persona.paper, current)}
 
 
-@app.post("/api/twin/{persona_id}/dispute")
+@app.post("/api/twin/{persona_id}/dispute", dependencies=[Depends(accounts.require_owner)])
 def dispute(persona_id: str, body: DisputeIn):
     state = companion_for(persona_or_404(persona_id))
     try:
@@ -149,21 +155,25 @@ def dispute(persona_id: str, body: DisputeIn):
     return {"trait": trait.model_dump()}
 
 
-@app.post("/api/twin/{persona_id}/build")
+@app.post("/api/twin/{persona_id}/build", dependencies=[Depends(accounts.require_owner)])
 async def build(persona_id: str):
     """Live mode: rebuild the twin from what the companion has learned so far."""
-    state = companion_for(persona_or_404(persona_id))
+    persona = persona_or_404(persona_id)
+    state = companion_for(persona)
     built = await build_twin(state, app.state.llm if app.state.llm.mode == "live" else None)
+    if persona.role == "user":                    # a real user's twin is kept, so dates can use it
+        accounts.store_twin(app, persona, built)
     return {"twin": built.model_dump()}
 
 
 # ---------------------------------------------------------------- matching + dates
 
 def pool() -> list[Persona]:
-    return list(app.state.personas.values())
+    """Who anyone can be matched with: the seeded matches only. Users never see each other here."""
+    return [p for p in app.state.personas.values() if p.role == "match"]
 
 
-@app.get("/api/matches/{persona_id}")
+@app.get("/api/matches/{persona_id}", dependencies=[Depends(accounts.require_owner)])
 def matches(persona_id: str):
     human = persona_or_404(persona_id)
     candidates = rank_matches(human, pool())
@@ -181,7 +191,8 @@ class DatesIn(BaseModel):
 
 
 @app.post("/api/dates")
-async def start_dates(body: DatesIn):
+async def start_dates(body: DatesIn, request: Request):
+    accounts.check_owner(request, body.persona_id)
     human = persona_or_404(body.persona_id)
     candidates = rank_matches(human, pool())
     try:
@@ -245,10 +256,37 @@ def public_events(event: dict) -> list[dict]:
     if public["type"] == "status" and "partner" in public["payload"]:
         public["payload"]["partner"] = {"id": mask.anon_id, "name": mask.alias, "city": None}
     events = [public]
+    # The verdict only says intro_unlocked after the photo gate passed (a no there withdraws it).
     if event["type"] == "verdict" and event["payload"].get("intro_unlocked"):
-        events.append({"type": "reveal", "date_id": event["date_id"],
-                       "payload": reveal_payload(app.state.personas[mask.real_id], mask)})
+        reveal = reveal_payload(app.state.personas[mask.real_id], mask)
+        reveal["photo_url"] = photo_url(event["date_id"])
+        events.append({"type": "reveal", "date_id": event["date_id"], "payload": reveal})
     return events
+
+
+@app.get("/api/dates/{date_id}/photo")
+def date_photo(date_id: str):
+    """The partner's photo for the photo gate. No name or id in the URL, never cached, and only
+    while that date's gate is open or after its reveal: a no (or a date that never reached the
+    gate) gets 404."""
+    hub = app.state.dates
+    if not hub.photo_visible(date_id):
+        raise HTTPException(404, "No photo to show for this date.")
+    partner_id = hub.dates[date_id].partner_id
+    path = None
+    try:                                  # an uploaded photo, once accounts exist
+        from app.accounts import photo_path_for_persona
+        path = photo_path_for_persona(partner_id)
+    except Exception:
+        path = None
+    if path is None:                      # the seeded cast
+        path = STATIC_DIR / "avatars" / f"{partner_id}-card.svg"
+    path = Path(path)
+    if not path.is_file():
+        raise HTTPException(404, "No photo to show for this date.")
+    media_type = "image/svg+xml" if path.suffix == ".svg" else (
+        mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
 class AnswerIn(BaseModel):

@@ -50,6 +50,41 @@ CREATE TABLE checkpoints (
     deadline   TEXT NOT NULL,      -- after this the twin falls back to its stored persona
     answer     TEXT
 );
+
+-- Accounts (app/accounts.py). Times are Unix seconds. Like everything else, rebuilt on start.
+CREATE TABLE users (
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,   -- lower-cased
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,          -- scrypt$n$r$p$salt$hash, never the password
+    birthdate     TEXT NOT NULL,          -- YYYY-MM-DD; 18+ checked at sign-up
+    consented_at  INTEGER NOT NULL,       -- terms + photo-check consent
+    profile       TEXT,                   -- profile JSON once completed
+    persona_id    TEXT REFERENCES personas(id),
+    created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,          -- sha256 of the cookie token; the token is never stored
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE photos (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    filename   TEXT NOT NULL UNIQUE,      -- random name inside data/uploads/
+    created_at INTEGER NOT NULL
+);
+
+-- Outcome only. The selfie itself is never stored.
+CREATE TABLE verifications (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id),
+    status     TEXT NOT NULL,
+    provider   TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
 """
 
 
@@ -71,14 +106,37 @@ def load_personas(path: Path = PERSONAS_FILE) -> list[dict]:
         return json.load(f)["personas"]
 
 
+SCHEMA_VERSION = 2          # bump when a table changes shape: the file is then rebuilt
+
+
 def init_db(path: Path = DB_FILE) -> sqlite3.Connection:
-    """Create a fresh database and seed the cast."""
-    path.unlink(missing_ok=True)
+    """Open the database, keeping accounts across restarts, and (re)seed the cast.
+
+    User accounts, sessions, photos and their personas survive a restart. The seeded cast is
+    reloaded from data/personas.json every time, and finished dates are cleared (the live dates
+    they belonged to lived in memory). A database from an older schema is rebuilt.
+    """
+    if path.exists():
+        old = connect(path)
+        version = old.execute("PRAGMA user_version").fetchone()[0]
+        old.close()
+        if version != SCHEMA_VERSION:
+            path.unlink()
     conn = connect(path)
-    conn.executescript(SCHEMA)
+    conn.executescript(SCHEMA.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "))
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    for table in ("checkpoints", "date_turns", "date_sessions"):
+        conn.execute(f"DELETE FROM {table}")
+    conn.execute("DELETE FROM personas WHERE role != 'user'")
     conn.executemany(
         "INSERT INTO personas (id, role, data) VALUES (?, ?, ?)",
         [(p["id"], p["role"], json.dumps(p)) for p in load_personas()],
     )
     conn.commit()
     return conn
+
+
+def user_personas(conn: sqlite3.Connection) -> list[dict]:
+    """Personas that belong to signed-up users (kept across restarts)."""
+    return [json.loads(row[0]) for row in
+            conn.execute("SELECT data FROM personas WHERE role = 'user'")]
