@@ -87,6 +87,14 @@ def test_a_bad_moment_still_shows_on_a_great_date():
     assert peak - running_chemistry(great + [out(["DISMISSED"], -0.6)]) >= 8
 
 
+def test_mirror_trap_beats_pacing_when_they_claimed_to_be_alike(cast):
+    """The tag pattern of the recorded Maya-Leo date: more PACING_CLASH than DISMISSED."""
+    pattern = [["PACING_CLASH", "DISMISSED"], ["VALUES_CLASH", "PACING_CLASH"],
+               ["PACING_CLASH", "DISMISSED"], ["PACING_CLASH"], ["PACING_CLASH", "DISMISSED"], []]
+    turns = date("maya", "leo", [out(tags, -0.3) for tags in pattern])
+    assert classify_clash(cast["maya"], cast["leo"], turns, 16, mutual_yes=False) == "MIRROR_TRAP"
+
+
 def test_high_chemistry_with_a_mutual_no_still_gets_a_label(cast):
     """Live: a Leo date scored 68 but both twins voted no; it must not read as 'no clash'."""
     turns = date("maya", "leo", [out(["VALUES_CLASH"], -0.2), out(["SHARED_LAUGH"], 0.4)] * 3)

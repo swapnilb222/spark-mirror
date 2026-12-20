@@ -139,12 +139,13 @@ def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float,
         return "CHAMELEON"
     if chemistry >= GOOD_DATE and mutual_yes:
         return None
+    # The Mirror Trap comes before pacing: it explains why the *paper* score was wrong (they
+    # claimed to be alike), while pacing friction is usually one symptom of it. Live, a Maya-Leo
+    # date tagged its plans-vs-no-plans fight as PACING_CLASH six times and DISMISSED four.
     trap_signals = sum(counts[tag] for tag in TRAP_TAGS)
-    if counts["PACING_CLASH"] >= MIN_PACING_CLASHES and counts["PACING_CLASH"] > trap_signals:
-        return "PACING_MISMATCH"
     if trap_signals and self_trait_overlap(a, b) >= MIRROR_TRAP_OVERLAP:
         return "MIRROR_TRAP"
-    if counts["PACING_CLASH"]:
+    if counts["PACING_CLASH"] >= MIN_PACING_CLASHES or (counts["PACING_CLASH"] and not trap_signals):
         return "PACING_MISMATCH"
     return None
 
