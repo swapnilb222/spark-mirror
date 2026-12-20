@@ -1,6 +1,6 @@
 # Blind Mirror — Code Olympics Winter 2026
 
-Living design doc. Updated as decisions are made in conversation. **Status (19 Dec, evening): all five modules + API + UI committed; 200+ tests green. Recording replays now (`scripts/record.py`). Next: end-to-end in the browser against replay, README, video.**
+Living design doc. Updated as decisions are made in conversation. **Status (19 Dec, night): feature-complete. Replays recorded for Maya and Dev (main branch; other chip branches fall back), browser walk passes against replay, fresh clone verified (205 tests). README drafted. Left: user reviews README "AI tools" section, optional extra branches when quota resets, 90 s video, make repo public, submit.**
 
 **Git rule: never add a Claude co-author trailer or any Claude attribution to commits or PRs.**
 
