@@ -219,6 +219,13 @@ docs/research.md          the relationship science behind the design, with citat
 docs/full-app-plan.md     what it would take to turn the demo into a product
 ```
 
+## Credits
+
+Profile portraits: "Lorelei" by Lisa Wischofsky, generated with [DiceBear](https://www.dicebear.com),
+released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Each cast member's
+features were picked by hand and the files are bundled in `static/avatars/`, so nothing is fetched
+at runtime.
+
 ## Future work
 
 The full plan is in [`docs/full-app-plan.md`](docs/full-app-plan.md). The most important open

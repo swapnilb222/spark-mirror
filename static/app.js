@@ -586,8 +586,16 @@ ${glasses ? '<g fill="none" stroke="#3a2a24" stroke-width="1.3"><circle cx="44" 
 
 const avatarCache = new Map();
 
-/** Data-URI for an <img src>: safer than injecting markup, and the browser caches the decode. */
+// The seeded cast has hand-picked portraits (static/avatars/, "Lorelei" by Lisa Wischofsky via
+// DiceBear, CC0), chosen to fit each character. Anyone else (a live-mode user) gets the
+// generated avatar below.
+const CAST_PORTRAITS = new Set(['maya', 'dev', 'leo', 'pranav', 'sam', 'zara', 'noor', 'tess']);
+
+/** Image URL for an <img src>. Generated avatars are data-URIs: safer than injecting markup. */
 function avatarUrl(seed, crop = 'portrait') {
+  const id = String(seed ?? '').toLowerCase();
+  // Big profile cards use a zoomed-out copy so the name overlay never sits on the face.
+  if (CAST_PORTRAITS.has(id)) return crop === 'face' ? `/avatars/${id}.svg` : `/avatars/${id}-card.svg`;
   const key = `${seed ?? ''}|${crop}`;
   if (!avatarCache.has(key)) {
     const svg = avatarSvg(String(seed ?? ''), crop);
