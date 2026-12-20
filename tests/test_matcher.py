@@ -129,8 +129,8 @@ def test_dev_pool_statuses(cast):
 
 
 def test_dev_twin_picks_clara_and_tess_is_the_chameleon(cast):
-    """The proof case: Clara's traits fit Dev's best (even above Noor's), yet both wait to be
-    reassured under stress, which only the date can show (Anxiety Spiral)."""
+    """The proof case: Clara's traits fit Dev's best (even above Noor's), yet their life plans
+    pull apart, which only the date can show (Hidden Values Clash)."""
     c = ranked(cast, "dev")
     assert c["noor"].paper_score < c["zara"].paper_score
     assert c["clara"].paper_score < c["zara"].paper_score

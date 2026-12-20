@@ -131,9 +131,9 @@ MIRROR_PENALTY = -25        # a mirror offers nothing stable to fit with
 # Both sides have the feature: (points, explanation).
 # "needs_reassurance" is the similarity-attraction rule any trait matcher would carry: two people
 # who name the same emotional need feel like a fit on paper. It is kept on purpose, because it is
-# exactly what a trait table cannot see past: if both wait to be reassured, who makes the plan
-# when the rain starts? Only the date shows it (Dev x Clara: top twin fit, Anxiety Spiral; and
-# research §2.2: perceived, not actual, similarity predicts liking once people interact).
+# exactly what a trait table cannot see past (research §2.2: perceived, not actual, similarity
+# predicts liking once people interact). Nor can it see where two lives are heading: Dev x Clara
+# is the top twin fit and still fails on the date (Hidden Values Clash; Twin.life_plans).
 SHARED_FEATURES: dict[str, tuple[int, str]] = {
     "fixes_problems": (12, "both repair problems instead of joking past them (repair)"),
     "curious": (8, "both ask real questions (follow-ups build liking)"),
