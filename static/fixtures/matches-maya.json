@@ -24,13 +24,13 @@
     "pick": null
   },
   {
-    "persona_id": "priya",
-    "name": "Priya",
+    "persona_id": "pranav",
+    "name": "Pranav",
     "paper_score": 59.0,
     "twin_score": 94.0,
     "twin_reasons": [
-      "+12 Maya needs a plan; Priya makes one",
-      "+12 Priya needs a plan; Maya makes one",
+      "+12 Maya needs a plan; Pranav makes one",
+      "+12 Pranav needs a plan; Maya makes one",
       "+12 both fix problems instead of joking past them",
       "+8 shared dry humor"
     ],

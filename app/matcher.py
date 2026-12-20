@@ -160,7 +160,7 @@ def _shared_rules(a: TwinFeatures, b: TwinFeatures) -> list[tuple[int, str]]:
 
 
 def twin_fit(a: Persona, b: Persona) -> tuple[float, list[str]]:
-    """Behavioral fit 0..100 plus the reasons, e.g. ["+12 Maya needs a plan; Priya makes one"]."""
+    """Behavioral fit 0..100 plus the reasons, e.g. ["+12 Maya needs a plan; Pranav makes one"]."""
     fa, fb = extract_features(a), extract_features(b)
     rules = _directional_rules(fa, fb) + _shared_rules(fa, fb)
     score = max(0.0, min(100.0, TWIN_BASE + sum(points for points, _ in rules)))

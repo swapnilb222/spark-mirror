@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from app.companion import (CompanionState, build_twin, companion_reply, dispute_trait,
                            load_onboarding, paper_twin_gaps, state_from_persona)
-from app.db import init_db, load_personas
+from app.db import db_path, init_db, load_personas
 from app.dates import DateHub
 from app.llm import get_llm
 from app.matcher import pick_dates, rank_matches
@@ -33,7 +33,7 @@ ONBOARDING_STEP_DELAY_S = 0.05
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.db = init_db()
+    app.state.db = init_db(db_path())
     app.state.llm = get_llm()
     app.state.personas = {p["id"]: Persona(**p) for p in load_personas()}
     app.state.companions: dict[str, CompanionState] = {}

@@ -14,30 +14,79 @@
       "job": "Product designer",
       "city": "Lisbon",
       "gender": "woman",
-      "interested_in": ["man", "woman", "non-binary"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "man",
+        "woman",
+        "non-binary"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [
-        {"fact": "smokes", "rejects": true, "label": "Smoking"},
-        {"fact": "wants_long_term", "rejects": false, "label": "Not wanting anything long-term"}
+        {
+          "fact": "smokes",
+          "rejects": true,
+          "label": "Smoking"
+        },
+        {
+          "fact": "wants_long_term",
+          "rejects": false,
+          "label": "Not wanting anything long-term"
+        }
       ],
       "paper": {
         "headline": "Easygoing, spontaneous, go with the flow",
-        "self_traits": ["spontaneous", "easygoing", "adventurous", "funny"],
-        "values": ["honesty", "growth", "independence"],
-        "interests": ["travel", "design", "live music", "cooking"]
+        "self_traits": [
+          "spontaneous",
+          "easygoing",
+          "adventurous",
+          "funny"
+        ],
+        "values": [
+          "honesty",
+          "growth",
+          "independence"
+        ],
+        "interests": [
+          "travel",
+          "design",
+          "live music",
+          "cooking"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "planner", "evidence": "I already booked the 7:15 table, just in case.", "confidence": 0.9},
-          {"name": "controlling under stress", "evidence": "If it's going wrong I'd rather just fix it myself.", "confidence": 0.75},
-          {"name": "dry humor", "evidence": "Spontaneity is great when it's scheduled.", "confidence": 0.8}
+          {
+            "name": "planner",
+            "evidence": "I already booked the 7:15 table, just in case.",
+            "confidence": 0.9
+          },
+          {
+            "name": "controlling under stress",
+            "evidence": "If it's going wrong I'd rather just fix it myself.",
+            "confidence": 0.75
+          },
+          {
+            "name": "dry humor",
+            "evidence": "Spontaneity is great when it's scheduled.",
+            "confidence": 0.8
+          }
         ],
         "pacing": "fast, short replies",
         "humor": "dry, deadpan",
         "conflict_style": "takes control, gets terse",
         "stress_response": "needs a plan; dismissiveness of problems annoys her",
-        "voice_anchors": ["Spontaneity is great when it's scheduled.", "Okay but what's the backup plan?"],
-        "private_goals": ["find someone who takes problems seriously", "not be the only adult in the room"]
+        "voice_anchors": [
+          "Spontaneity is great when it's scheduled.",
+          "Okay but what's the backup plan?"
+        ],
+        "private_goals": [
+          "find someone who takes problems seriously",
+          "not be the only adult in the room"
+        ]
       }
     },
     {
@@ -48,30 +97,77 @@
       "job": "ER nurse",
       "city": "Toronto",
       "gender": "man",
-      "interested_in": ["woman"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "woman"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [
-        {"fact": "rude_to_staff", "rejects": true, "label": "Rudeness to service staff"},
-        {"fact": "drinks_heavily", "rejects": true, "label": "Heavy drinking"}
+        {
+          "fact": "rude_to_staff",
+          "rejects": true,
+          "label": "Rudeness to service staff"
+        },
+        {
+          "fact": "drinks_heavily",
+          "rejects": true,
+          "label": "Heavy drinking"
+        }
       ],
       "paper": {
         "headline": "Adventurous, loves travel and the unknown",
-        "self_traits": ["adventurous", "spontaneous", "outgoing", "curious"],
-        "values": ["kindness", "honesty", "family"],
-        "interests": ["travel", "hiking", "cooking", "podcasts"]
+        "self_traits": [
+          "adventurous",
+          "spontaneous",
+          "outgoing",
+          "curious"
+        ],
+        "values": [
+          "kindness",
+          "honesty",
+          "family"
+        ],
+        "interests": [
+          "travel",
+          "hiking",
+          "cooking",
+          "podcasts"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "anxious under uncertainty", "evidence": "I like adventures, I just like knowing where the bathroom is.", "confidence": 0.85},
-          {"name": "seeks reassurance", "evidence": "Was that weird? Sorry, that was probably weird.", "confidence": 0.8},
-          {"name": "warm humor", "evidence": "Twelve-hour shifts make you laugh at anything.", "confidence": 0.75}
+          {
+            "name": "anxious under uncertainty",
+            "evidence": "I like adventures, I just like knowing where the bathroom is.",
+            "confidence": 0.85
+          },
+          {
+            "name": "seeks reassurance",
+            "evidence": "Was that weird? Sorry, that was probably weird.",
+            "confidence": 0.8
+          },
+          {
+            "name": "warm humor",
+            "evidence": "Twelve-hour shifts make you laugh at anything.",
+            "confidence": 0.75
+          }
         ],
         "pacing": "slow, long, thoughtful replies; asks many questions",
         "humor": "warm, self-deprecating",
         "conflict_style": "avoids conflict, over-apologizes",
         "stress_response": "needs reassurance; notices how people treat others",
-        "voice_anchors": ["Was that weird? Sorry, that was probably weird.", "I see enough chaos at work."],
-        "private_goals": ["feel safe being a bit anxious", "see kindness, not just hear about it"]
+        "voice_anchors": [
+          "Was that weird? Sorry, that was probably weird.",
+          "I see enough chaos at work."
+        ],
+        "private_goals": [
+          "feel safe being a bit anxious",
+          "see kindness, not just hear about it"
+        ]
       }
     },
     {
@@ -82,58 +178,134 @@
       "job": "Travel photographer",
       "city": "Melbourne",
       "gender": "man",
-      "interested_in": ["woman"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "woman"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Spontaneous, easygoing, always up for a last-minute trip",
-        "self_traits": ["spontaneous", "easygoing", "adventurous", "funny"],
-        "values": ["freedom", "honesty", "growth"],
-        "interests": ["travel", "photography", "live music", "surfing"]
+        "self_traits": [
+          "spontaneous",
+          "easygoing",
+          "adventurous",
+          "funny"
+        ],
+        "values": [
+          "freedom",
+          "honesty",
+          "growth"
+        ],
+        "interests": [
+          "travel",
+          "photography",
+          "live music",
+          "surfing"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "genuinely spontaneous", "evidence": "Plans are just suggestions with confidence.", "confidence": 0.9},
-          {"name": "laughs off problems", "evidence": "Wrong order? Free mystery dish, I love it.", "confidence": 0.85},
-          {"name": "often late", "evidence": "I'm basically on time if you count the vibe.", "confidence": 0.7}
+          {
+            "name": "genuinely spontaneous",
+            "evidence": "Plans are just suggestions with confidence.",
+            "confidence": 0.9
+          },
+          {
+            "name": "laughs off problems",
+            "evidence": "Wrong order? Free mystery dish, I love it.",
+            "confidence": 0.85
+          },
+          {
+            "name": "often late",
+            "evidence": "I'm basically on time if you count the vibe.",
+            "confidence": 0.7
+          }
         ],
         "pacing": "fast, playful",
         "humor": "goofy, teasing",
         "conflict_style": "jokes it away, changes the subject",
         "stress_response": "makes light of it; finds structure stifling",
-        "voice_anchors": ["Plans are just suggestions with confidence.", "Let's just see what happens!"],
-        "private_goals": ["find someone who doesn't need everything planned"]
+        "voice_anchors": [
+          "Plans are just suggestions with confidence.",
+          "Let's just see what happens!"
+        ],
+        "private_goals": [
+          "find someone who doesn't need everything planned"
+        ]
       }
     },
     {
-      "id": "priya",
+      "id": "pranav",
       "role": "match",
-      "name": "Priya",
+      "name": "Pranav",
       "age": 32,
       "job": "Operations lead",
       "city": "Bengaluru",
-      "gender": "woman",
-      "interested_in": ["woman"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "gender": "man",
+      "interested_in": [
+        "woman"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Homebody, structured, likes routine",
-        "self_traits": ["organized", "calm", "homebody", "reliable"],
-        "values": ["honesty", "stability", "growth"],
-        "interests": ["cooking", "board games", "design", "gardening"]
+        "self_traits": [
+          "organized",
+          "calm",
+          "homebody",
+          "reliable"
+        ],
+        "values": [
+          "honesty",
+          "stability",
+          "growth"
+        ],
+        "interests": [
+          "cooking",
+          "board games",
+          "design",
+          "gardening"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "calm planner", "evidence": "I always have a plan B. It's not anxiety, it's a hobby.", "confidence": 0.85},
-          {"name": "quietly fixes problems", "evidence": "I'd just ask them to remake it, no drama.", "confidence": 0.8},
-          {"name": "dry humor", "evidence": "My idea of chaos is a meeting without an agenda.", "confidence": 0.75}
+          {
+            "name": "calm planner",
+            "evidence": "I always have a plan B. It's not anxiety, it's a hobby.",
+            "confidence": 0.85
+          },
+          {
+            "name": "quietly fixes problems",
+            "evidence": "I'd just ask them to remake it, no drama.",
+            "confidence": 0.8
+          },
+          {
+            "name": "dry humor",
+            "evidence": "My idea of chaos is a meeting without an agenda.",
+            "confidence": 0.75
+          }
         ],
         "pacing": "steady, medium-length replies",
         "humor": "dry, understated",
         "conflict_style": "calm, practical, solves first",
         "stress_response": "makes a plan, stays kind",
-        "voice_anchors": ["It's not anxiety, it's a hobby.", "Okay, here's what we'll do."],
-        "private_goals": ["find someone who appreciates a plan"]
+        "voice_anchors": [
+          "It's not anxiety, it's a hobby.",
+          "Okay, here's what we'll do."
+        ],
+        "private_goals": [
+          "find someone who appreciates a plan"
+        ]
       }
     },
     {
@@ -144,25 +316,54 @@
       "job": "Sound engineer",
       "city": "Austin",
       "gender": "man",
-      "interested_in": ["woman"],
-      "facts": {"smokes": true, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "woman"
+      ],
+      "facts": {
+        "smokes": true,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Outdoorsy, laid-back, music festivals all summer",
-        "self_traits": ["easygoing", "adventurous", "funny", "outgoing"],
-        "values": ["honesty", "freedom", "growth"],
-        "interests": ["live music", "travel", "camping", "cooking"]
+        "self_traits": [
+          "easygoing",
+          "adventurous",
+          "funny",
+          "outgoing"
+        ],
+        "values": [
+          "honesty",
+          "freedom",
+          "growth"
+        ],
+        "interests": [
+          "live music",
+          "travel",
+          "camping",
+          "cooking"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "relaxed", "evidence": "Honestly, whatever works for you works for me.", "confidence": 0.8}
+          {
+            "name": "relaxed",
+            "evidence": "Honestly, whatever works for you works for me.",
+            "confidence": 0.8
+          }
         ],
         "pacing": "medium",
         "humor": "easy, friendly",
         "conflict_style": "goes along",
         "stress_response": "stays relaxed",
-        "voice_anchors": ["Whatever works for you works for me."],
-        "private_goals": ["have a good time"]
+        "voice_anchors": [
+          "Whatever works for you works for me."
+        ],
+        "private_goals": [
+          "have a good time"
+        ]
       }
     },
     {
@@ -173,27 +374,65 @@
       "job": "Expedition guide",
       "city": "Cape Town",
       "gender": "woman",
-      "interested_in": ["man"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "man"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Adventurous traveler, kind to everyone",
-        "self_traits": ["adventurous", "spontaneous", "outgoing", "kind"],
-        "values": ["kindness", "freedom", "honesty"],
-        "interests": ["travel", "hiking", "climbing", "podcasts"]
+        "self_traits": [
+          "adventurous",
+          "spontaneous",
+          "outgoing",
+          "kind"
+        ],
+        "values": [
+          "kindness",
+          "freedom",
+          "honesty"
+        ],
+        "interests": [
+          "travel",
+          "hiking",
+          "climbing",
+          "podcasts"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "truly adventurous", "evidence": "Rain is just weather for people with bad jackets.", "confidence": 0.9},
-          {"name": "short, teasing replies", "evidence": "lol relax", "confidence": 0.8},
-          {"name": "curt with staff under stress", "evidence": "If they get it wrong, they need to hear it.", "confidence": 0.7}
+          {
+            "name": "truly adventurous",
+            "evidence": "Rain is just weather for people with bad jackets.",
+            "confidence": 0.9
+          },
+          {
+            "name": "short, teasing replies",
+            "evidence": "lol relax",
+            "confidence": 0.8
+          },
+          {
+            "name": "curt with staff under stress",
+            "evidence": "If they get it wrong, they need to hear it.",
+            "confidence": 0.7
+          }
         ],
         "pacing": "very fast, very short",
         "humor": "teasing, sharp",
         "conflict_style": "blunt, impatient",
         "stress_response": "snaps at whoever caused the problem, then moves on fast",
-        "voice_anchors": ["lol relax", "Rain is just weather for people with bad jackets."],
-        "private_goals": ["find someone who can keep up"]
+        "voice_anchors": [
+          "lol relax",
+          "Rain is just weather for people with bad jackets."
+        ],
+        "private_goals": [
+          "find someone who can keep up"
+        ]
       }
     },
     {
@@ -204,27 +443,65 @@
       "job": "Librarian",
       "city": "Amman",
       "gender": "woman",
-      "interested_in": ["man"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "man"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Quiet, bookish, not very adventurous",
-        "self_traits": ["quiet", "bookish", "homebody", "thoughtful"],
-        "values": ["kindness", "family", "curiosity"],
-        "interests": ["books", "cooking", "museums", "podcasts"]
+        "self_traits": [
+          "quiet",
+          "bookish",
+          "homebody",
+          "thoughtful"
+        ],
+        "values": [
+          "kindness",
+          "family",
+          "curiosity"
+        ],
+        "interests": [
+          "books",
+          "cooking",
+          "museums",
+          "podcasts"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "warm and reassuring", "evidence": "No, that wasn't weird at all, I liked it.", "confidence": 0.85},
-          {"name": "turns uncertainty into a plan", "evidence": "Lost? Good, then we pick a direction together.", "confidence": 0.8},
-          {"name": "curious", "evidence": "Wait, tell me more about that.", "confidence": 0.8}
+          {
+            "name": "warm and reassuring",
+            "evidence": "No, that wasn't weird at all, I liked it.",
+            "confidence": 0.85
+          },
+          {
+            "name": "turns uncertainty into a plan",
+            "evidence": "Lost? Good, then we pick a direction together.",
+            "confidence": 0.8
+          },
+          {
+            "name": "curious",
+            "evidence": "Wait, tell me more about that.",
+            "confidence": 0.8
+          }
         ],
         "pacing": "slow, thoughtful",
         "humor": "gentle, observational",
         "conflict_style": "calm, kind, practical",
         "stress_response": "suggests a small next step",
-        "voice_anchors": ["Wait, tell me more about that.", "Then we pick a direction together."],
-        "private_goals": ["find someone kind who asks real questions"]
+        "voice_anchors": [
+          "Wait, tell me more about that.",
+          "Then we pick a direction together."
+        ],
+        "private_goals": [
+          "find someone kind who asks real questions"
+        ]
       }
     },
     {
@@ -235,26 +512,60 @@
       "job": "Account manager",
       "city": "Berlin",
       "gender": "woman",
-      "interested_in": ["man"],
-      "facts": {"smokes": false, "wants_long_term": true, "drinks_heavily": false, "rude_to_staff": false},
+      "interested_in": [
+        "man"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
       "dealbreakers": [],
       "paper": {
         "headline": "Loves everything you love",
-        "self_traits": ["easygoing", "curious", "outgoing", "positive"],
-        "values": ["kindness", "honesty", "family"],
-        "interests": ["travel", "hiking", "podcasts", "cooking"]
+        "self_traits": [
+          "easygoing",
+          "curious",
+          "outgoing",
+          "positive"
+        ],
+        "values": [
+          "kindness",
+          "honesty",
+          "family"
+        ],
+        "interests": [
+          "travel",
+          "hiking",
+          "podcasts",
+          "cooking"
+        ]
       },
       "twin": {
         "traits": [
-          {"name": "mirrors the other person", "evidence": "Oh my god, same! I love that too.", "confidence": 0.85},
-          {"name": "no stable opinions", "evidence": "I'm happy with whatever you prefer.", "confidence": 0.8}
+          {
+            "name": "mirrors the other person",
+            "evidence": "Oh my god, same! I love that too.",
+            "confidence": 0.85
+          },
+          {
+            "name": "no stable opinions",
+            "evidence": "I'm happy with whatever you prefer.",
+            "confidence": 0.8
+          }
         ],
         "pacing": "matches the partner",
         "humor": "laughs at everything",
         "conflict_style": "agrees immediately",
         "stress_response": "goes along with the partner",
-        "voice_anchors": ["Oh my god, same!", "Whatever you prefer!"],
-        "private_goals": ["be liked"]
+        "voice_anchors": [
+          "Oh my god, same!",
+          "Whatever you prefer!"
+        ],
+        "private_goals": [
+          "be liked"
+        ]
       }
     }
   ]

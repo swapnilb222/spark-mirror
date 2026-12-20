@@ -297,7 +297,7 @@ def test_tess_promises_to_mirror(personas):
         "mirrors the other person", "no stable opinions"}
 
 
-@pytest.mark.parametrize("pid", ["leo", "priya", "noor", "sam"])
+@pytest.mark.parametrize("pid", ["leo", "pranav", "noor", "sam"])
 def test_honest_profiles_have_no_gaps(personas, pid):
     assert gaps_for(personas, pid) == []
 

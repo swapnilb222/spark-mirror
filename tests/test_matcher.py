@@ -50,9 +50,9 @@ def test_overlap_is_symmetric_and_case_insensitive():
 
 
 def test_paper_score_rewards_matching_self_descriptions_most(cast):
-    # Leo and Priya share the same values/interests overlap with Maya; only self-traits differ.
+    # Leo and Pranav share the same values/interests overlap with Maya; only self-traits differ.
     assert paper_score(cast["maya"], cast["leo"]) == 94
-    assert paper_score(cast["maya"], cast["priya"]) == 59
+    assert paper_score(cast["maya"], cast["pranav"]) == 59
 
 
 def test_paper_score_is_symmetric(cast):
@@ -91,19 +91,19 @@ def test_twin_score_is_clamped(cast):
 
 def test_maya_pool_statuses(cast):
     c = ranked(cast, "maya")
-    assert {k for k, v in c.items() if v.status == "eligible"} == {"leo", "priya"}
+    assert {k for k, v in c.items() if v.status == "eligible"} == {"leo", "pranav"}
     assert c["sam"].status == "blocked_handshake"
     assert c["sam"].reason == "Dealbreaker: Smoking"
     assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"zara", "noor", "tess"}
 
 
-def test_maya_paper_picks_leo_twin_picks_priya(cast):
+def test_maya_paper_picks_leo_twin_picks_pranav(cast):
     candidates = rank_matches(cast["maya"], list(cast.values()))
-    assert pick_dates(candidates) == ("leo", "priya")
+    assert pick_dates(candidates) == ("leo", "pranav")
     by_id = {c.persona_id: c for c in candidates}
-    assert by_id["leo"].pick == "paper" and by_id["priya"].pick == "twin"
-    assert by_id["leo"].paper_score > by_id["priya"].paper_score
-    assert by_id["priya"].twin_score > by_id["leo"].twin_score
+    assert by_id["leo"].pick == "paper" and by_id["pranav"].pick == "twin"
+    assert by_id["leo"].paper_score > by_id["pranav"].paper_score
+    assert by_id["pranav"].twin_score > by_id["leo"].twin_score
 
 
 def test_blocked_match_keeps_paper_score_but_has_no_twin_score(cast):
@@ -124,7 +124,7 @@ def test_ranking_is_paper_desc_with_filtered_last(cast):
 def test_dev_pool_statuses(cast):
     c = ranked(cast, "dev")
     assert {k for k, v in c.items() if v.status == "eligible"} == {"zara", "noor", "tess"}
-    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"leo", "priya", "sam"}
+    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"leo", "pranav", "sam"}
 
 
 def test_dev_twin_picks_noor_and_tess_is_the_chameleon(cast):

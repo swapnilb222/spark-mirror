@@ -13,9 +13,10 @@ from app.models import Persona
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     monkeypatch.delenv("MODE", raising=False)   # whatever .env says, tests run in replay mode
     monkeypatch.setenv("MODE", "replay")
+    monkeypatch.setenv("BLIND_MIRROR_DB", str(tmp_path / "api.db"))   # never the server's DB
     with TestClient(app) as c:
         yield c
 
@@ -69,7 +70,7 @@ def test_unknown_things_are_404s(client):
 def test_matches_mark_the_paper_and_twin_picks(client):
     picks = {c["pick"]: c["persona_id"] for c in client.get("/api/matches/maya").json()
              if c["pick"]}
-    assert picks == {"paper": "leo", "twin": "priya"}
+    assert picks == {"paper": "leo", "twin": "pranav"}
 
 
 def test_companion_chat_needs_live_mode(client):

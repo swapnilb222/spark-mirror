@@ -5,6 +5,7 @@ and a judge can never end up with stale state from an earlier run.
 """
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -50,6 +51,12 @@ CREATE TABLE checkpoints (
     answer     TEXT
 );
 """
+
+
+def db_path() -> Path:
+    """BLIND_MIRROR_DB overrides the location; tests point it at a temp file so they never
+    touch (or fight over) the database of a running server."""
+    return Path(os.getenv("BLIND_MIRROR_DB") or DB_FILE)
 
 
 def connect(path: Path = DB_FILE) -> sqlite3.Connection:

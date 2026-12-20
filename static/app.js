@@ -674,7 +674,7 @@ document.addEventListener('alpine:init', () => {
       return 'How your twins fit';
     },
 
-    /** "+12 Maya needs a plan; Priya makes one" → {points: "+12", text: "...", positive: true} */
+    /** "+12 Maya needs a plan; Pranav makes one" → {points: "+12", text: "...", positive: true} */
     splitReason(reason) {
       const match = /^([+-]\d+)\s+(.*)$/.exec(reason);
       if (!match) return { points: '', text: reason, positive: true };

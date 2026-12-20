@@ -44,15 +44,15 @@ What a judge sees in the demo:
 
 1. Pick **Maya** ("easygoing, spontaneous") and watch her onboarding chat build her twin.
 2. Her twin card shows the gap: *Says "easygoing" · Acts: "I already booked the 7:15 table, just in case."*
-3. Matches: **Leo, 94% on paper** (the paper's pick) · **Priya, 59%** (the twin's pick) · Sam is
+3. Matches: **Leo, 94% on paper** (the paper's pick) · **Pranav, 59%** (the twin's pick) · Sam is
    blocked by the dealbreaker handshake (he smokes) · three people are filtered by preferences.
 4. Her twin goes on **both dates at once**. Click **Lift the curtain** to see what the humans never
    see: both twins' private thoughts, signal tags and a live chemistry chart.
 5. The café gets the order wrong. Both dates **pause**, and the companion asks Maya a casual
    question. Her answer steers her twin when the dates resume.
 6. **Leo: 94% on paper → 17% chemistry, "Mirror Trap"**: they both *called* themselves
-   spontaneous; only he meant it. **Priya: 59% on paper → 94% chemistry, intro unlocked.**
-7. *"Your profile picked Leo. Your twin picked Priya."*
+   spontaneous; only he meant it. **Pranav: 59% on paper → 94% chemistry, intro unlocked.**
+7. *"Your profile picked Leo. Your twin picked Pranav."*
 
 Pick **Dev** for the other story: his top paper match, Zara, says she is "kind to everyone" and
 passes the handshake, then snaps at the waiter, which is Dev's dealbreaker. It never showed on any

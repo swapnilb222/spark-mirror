@@ -226,30 +226,30 @@ def test_partial_run_stops_without_a_verdict(evaluator):
 # ---------------------------------------------------------------- two dates at once
 
 def test_one_lane_keeps_running_while_the_other_waits_for_its_human(evaluator):
-    """Leo's relay only gets answered once the Priya date has finished: if the dates ran one
+    """Leo's relay only gets answered once the Pranav date has finished: if the dates ran one
     after the other, this would deadlock until the relay timed out."""
-    priya_done = asyncio.Event()
+    pranav_done = asyncio.Event()
     events = []
 
     async def emit(event):
         events.append(event)
-        if event.date_id == "d-priya" and event.type == "verdict":
-            priya_done.set()
+        if event.date_id == "d-pranav" and event.type == "verdict":
+            pranav_done.set()
 
     async def ask_human(date_id, question, chips, timeout_s):
         if date_id == "d-leo":
-            await priya_done.wait()
+            await pranav_done.wait()
         return chips[0], "human"
 
     specs = [DateSpec("d-leo", CAST["maya"], CAST["leo"], 94.0),
-             DateSpec("d-priya", CAST["maya"], CAST["priya"], 58.0)]
+             DateSpec("d-pranav", CAST["maya"], CAST["pranav"], 58.0)]
     verdicts = asyncio.run(run_dates_concurrently(specs, FakeLLM(), emit, ask_human))
 
     assert all(v is not None for v in verdicts)
     leo_resume = next(e for e in events if e.date_id == "d-leo" and e.type == "resume")
     assert leo_resume.payload["source"] == "human"
     assert events.index(leo_resume) > next(i for i, e in enumerate(events)
-                                           if e.date_id == "d-priya" and e.type == "verdict")
+                                           if e.date_id == "d-pranav" and e.type == "verdict")
 
 
 def test_the_twin_speaking_after_friction_gets_a_follow_up_beat(evaluator):

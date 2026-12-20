@@ -123,11 +123,11 @@ def test_soft_chameleon_never_disagrees():
 
 
 def test_occasional_mirroring_with_real_opinions_is_not_a_chameleon(cast):
-    priya = [out(["MIRRORING"], 0.5), out(["PLAN_OFFERED"], 0.6), out(["PACING_CLASH"], -0.2)] * 2
+    pranav = [out(["MIRRORING"], 0.5), out(["PLAN_OFFERED"], 0.6), out(["PACING_CLASH"], -0.2)] * 2
     maya = [out(["SHARED_LAUGH"], 0.5)] * 6
-    turns = date("maya", "priya", [x for pair in zip(maya, priya) for x in pair])
+    turns = date("maya", "pranav", [x for pair in zip(maya, pranav) for x in pair])
     assert final_chemistry(turns) > CHAMELEON_CAP
-    assert classify_clash(cast["maya"], cast["priya"], turns, final_chemistry(turns)) is None
+    assert classify_clash(cast["maya"], cast["pranav"], turns, final_chemistry(turns)) is None
 
 
 # ---------------------------------------------------------------- clash types
@@ -138,8 +138,8 @@ def test_emergent_dealbreaker_when_rudeness_meets_a_rudeness_dealbreaker(cast):
 
 
 def test_rudeness_without_a_related_dealbreaker_is_not_a_dealbreaker(cast):
-    turns = date("maya", "priya", [out([], 0.5), out(["RUDE_TO_STAFF"], 0.5)])
-    assert classify_clash(cast["maya"], cast["priya"], turns, 70) is None
+    turns = date("maya", "pranav", [out([], 0.5), out(["RUDE_TO_STAFF"], 0.5)])
+    assert classify_clash(cast["maya"], cast["pranav"], turns, 70) is None
 
 
 def test_chameleon_clash(cast):
@@ -153,9 +153,9 @@ def test_mirror_trap_when_alike_on_paper_but_dismissed_on_the_date(cast):
 
 
 def test_no_mirror_trap_when_they_never_claimed_to_be_alike(cast):
-    # Maya and Priya share no self-traits, so a bad date with them is not a *mirror* trap.
-    turns = date("maya", "priya", [out(["DISMISSED"], -0.6), out([], 0.0)] * 3)
-    assert classify_clash(cast["maya"], cast["priya"], turns, 31) is None
+    # Maya and Pranav share no self-traits, so a bad date with them is not a *mirror* trap.
+    turns = date("maya", "pranav", [out(["DISMISSED"], -0.6), out([], 0.0)] * 3)
+    assert classify_clash(cast["maya"], cast["pranav"], turns, 31) is None
 
 
 def test_pacing_mismatch_when_pacing_clashes_dominate(cast):
@@ -165,8 +165,8 @@ def test_pacing_mismatch_when_pacing_clashes_dominate(cast):
 
 
 def test_no_clash_on_a_good_date(cast):
-    turns = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 3)
-    assert classify_clash(cast["maya"], cast["priya"], turns, 85) is None
+    turns = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 3)
+    assert classify_clash(cast["maya"], cast["pranav"], turns, 85) is None
 
 
 # ---------------------------------------------------------------- votes see only their own side
@@ -211,16 +211,16 @@ def test_evaluate_mirror_trap_verdict(cast):
 
 
 def test_evaluate_mutual_yes_unlocks_the_intro(cast):
-    turns = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
-    llm = ScriptedLLM({**yes_votes("mp", "maya", "priya"), "mp/verdict": "A calm, kind match."})
-    verdict = run(evaluate(cast["maya"], cast["priya"], turns, llm, "mp"))
+    turns = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    llm = ScriptedLLM({**yes_votes("mp", "maya", "pranav"), "mp/verdict": "A calm, kind match."})
+    verdict = run(evaluate(cast["maya"], cast["pranav"], turns, llm, "mp"))
     assert verdict.intro_unlocked and verdict.clash_type is None
     assert verdict.chemistry_score >= 80
 
 
 def test_evaluate_falls_back_when_every_llm_call_fails(cast):
-    good = date("maya", "priya", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
-    verdict = run(evaluate(cast["maya"], cast["priya"], good, ScriptedLLM(), "x"))
+    good = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    verdict = run(evaluate(cast["maya"], cast["pranav"], good, ScriptedLLM(), "x"))
     assert all(v.yes for v in verdict.votes) and verdict.intro_unlocked
     assert "fell back" in verdict.votes[0].reason
     assert "Intro unlocked" in verdict.summary and "59% on paper" in verdict.summary
@@ -237,5 +237,5 @@ def test_evaluate_accepts_private_as_plain_dicts(cast):
 
 
 def test_evaluate_handles_an_empty_date(cast):
-    verdict = run(evaluate(cast["maya"], cast["priya"], [], ScriptedLLM(), "e"))
+    verdict = run(evaluate(cast["maya"], cast["pranav"], [], ScriptedLLM(), "e"))
     assert verdict.chemistry_score == START_CHEMISTRY and verdict.evidence == []
