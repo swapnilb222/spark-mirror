@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI):
     app.state.db.close()
 
 
-app = FastAPI(title="Blind Mirror", lifespan=lifespan)
+app = FastAPI(title="Spark Mirror", lifespan=lifespan)
 
 
 # ---------------------------------------------------------------- helpers

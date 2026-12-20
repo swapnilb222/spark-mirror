@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PERSONAS_FILE = ROOT / "data" / "personas.json"
-DB_FILE = ROOT / "blind_mirror.db"
+DB_FILE = ROOT / "spark_mirror.db"
 
 SCHEMA = """
 CREATE TABLE personas (
@@ -54,9 +54,9 @@ CREATE TABLE checkpoints (
 
 
 def db_path() -> Path:
-    """BLIND_MIRROR_DB overrides the location; tests point it at a temp file so they never
+    """SPARK_MIRROR_DB overrides the location; tests point it at a temp file so they never
     touch (or fight over) the database of a running server."""
-    return Path(os.getenv("BLIND_MIRROR_DB") or DB_FILE)
+    return Path(os.getenv("SPARK_MIRROR_DB") or DB_FILE)
 
 
 def connect(path: Path = DB_FILE) -> sqlite3.Connection:

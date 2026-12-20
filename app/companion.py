@@ -1,4 +1,4 @@
-"""The companion: the half of Blind Mirror that gets to know the human.
+"""The companion: the half of Spark Mirror that gets to know the human.
 
 The human chats casually; the companion quietly builds a *behavioral twin* from how they actually
 talk. Three rules shape everything in this module:
@@ -124,7 +124,7 @@ class _TwinSummary(BaseModel):
     private_goals: list[str] = []
 
 
-SYSTEM_PROMPT = """You are the human's private companion in Blind Mirror, a dating app where an \
+SYSTEM_PROMPT = """You are the human's private companion in Spark Mirror, a dating app where an \
 AI twin goes on dates for them. You are a warm, curious, casual friend: not a therapist, not a \
 form. Reply in 1-3 short sentences, ask one question at a time, keep it light and a bit funny. \
 No lists, no clinical words.

@@ -1,4 +1,4 @@
-﻿# Blind Mirror
+﻿# Spark Mirror
 
 **Your AI twin goes on the first dates for you.**
 
@@ -6,7 +6,7 @@ Code Olympics Winter Championship 2026 · **Discipline: Freestyle**
 
 > A profile says you are "easygoing and spontaneous". Then the café gets your order wrong, and
 > you hear yourself say *"Plans aren't suggestions, they're insurance."*
-> Blind Mirror is built on that gap.
+> Spark Mirror is built on that gap.
 
 ---
 
@@ -16,7 +16,7 @@ Dating apps match people on what they **say** about themselves. People are bad a
 themselves: they write down who they would like to be. So two profiles can be a "94% match"
 and still fall apart within ten minutes of real conversation.
 
-Blind Mirror flips it around:
+Spark Mirror flips it around:
 
 1. You chat casually with a private **companion**. No sliders, no profile wizard.
 2. The companion builds a **behavioral twin** of you from *how you actually talk*: every trait
@@ -63,8 +63,8 @@ profile; it showed in behavior ("Emergent Dealbreaker").
 Needs **Python 3.10+** (tested on 3.12). No Node, no build step, no database server.
 
 ```bash
-git clone https://github.com/swapnilb222/blind-mirror.git
-cd blind-mirror
+git clone https://github.com/swapnilb222/spark-mirror.git
+cd spark-mirror
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
