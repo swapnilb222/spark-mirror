@@ -27,6 +27,9 @@ _SALT = secrets.token_hex(8)
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
+JOB, CITY = "[their job]", "[their city]"      # static/app.js restores these after a reveal
+
+
 def opaque_id(human_id: str, match_id: str) -> str:
     """Stable for one human-match pair while the server runs; reveals nothing about either."""
     return "m-" + hashlib.sha256(f"{_SALT}|{human_id}|{match_id}".encode()).hexdigest()[:8]
@@ -43,14 +46,16 @@ class Mask:
     real_name: str
     alias: str
     anon_id: str
-    hidden: tuple[str, ...] = ()   # other identifying strings (job, city): never shown before a reveal
+    # Other identifying strings and what stands in for them, e.g. ("Melbourne", "[their city]"):
+    # never shown before a reveal; the placeholders let the page restore them after one.
+    hidden: tuple[tuple[str, str], ...] = ()
 
     def text(self, value: str) -> str:
         """Replace the partner's name (any case, whole word, possessive too) with the alias, and
         blank out their job and city wherever a twin mentions them."""
         value = re.sub(rf"\b{re.escape(self.real_name)}\b", self.alias, value, flags=re.IGNORECASE)
-        for secret in self.hidden:
-            value = re.sub(rf"\b{re.escape(secret)}\b", "[private]", value, flags=re.IGNORECASE)
+        for secret, placeholder in self.hidden:
+            value = re.sub(rf"\b{re.escape(secret)}\b", placeholder, value, flags=re.IGNORECASE)
         return value
 
     def apply(self, value):
@@ -69,7 +74,7 @@ def masks_for(human: Persona, candidates: list[MatchCandidate]) -> dict[str, Mas
     ordered = sorted(candidates, key=lambda c: c.status == "filtered_preferences")
     return {c.persona_id: Mask(c.persona_id, c.name, f"Match {LETTERS[i % 26]}",
                                opaque_id(human.id, c.persona_id),
-                               tuple(x for x in (c.job, c.city) if x))
+                               tuple((x, ph) for x, ph in ((c.job, JOB), (c.city, CITY)) if x))
             for i, c in enumerate(ordered)}
 
 

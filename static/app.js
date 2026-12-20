@@ -1341,9 +1341,12 @@ document.addEventListener('alpine:init', () => {
 
     /** After a reveal, text that still says the alias ("I'm Match C") reads with the real name. */
     unmask(lane, text) {
-      const { revealed, alias, name } = lane.partner;
+      const { revealed, alias, name, job, city } = lane.partner;
       if (!revealed || !alias || !text) return text ?? '';
-      return String(text).replace(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'g'), name);
+      // The server blanks the job and city before a reveal (app/privacy.py); put them back.
+      return String(text).replace(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'g'), name)
+        .replaceAll('[their job]', (job || 'their job').toLowerCase())
+        .replaceAll('[their city]', city || 'their city');
     },
 
     /** The date as the two humans may read it after a mutual yes: scenes and speech only. */
