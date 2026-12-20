@@ -1,6 +1,6 @@
 # Blind Mirror — Code Olympics Winter 2026
 
-Living design doc. Updated as decisions are made in conversation. **Status: contracts committed (3c025e1). Five agents building in parallel (see Module ownership); lead integrates `app/main.py` + recordings after they report. Groq key is in `.env`.**
+Living design doc. Updated as decisions are made in conversation. **Status (19 Dec): LLM, scoring, companion committed. API (`app/main.py`, `app/dates.py`) written + tested, waiting to commit with the engine. Engine + UI agents still running. Next: record replays, then end-to-end in the browser.**
 
 ## Commands
 - Setup: `python -m venv .venv` then `.venv\Scripts\python -m pip install -r requirements.txt`
@@ -211,7 +211,11 @@ def paper_twin_gaps(paper: Paper, twin: Twin) -> list[dict]                     
 | Agent Scoring | `app/matcher.py`, `app/evaluator.py`, their tests |
 | Agent Companion | `app/companion.py`, `data/onboarding/*.json`, its tests |
 | Agent UI | `static/**` |
-| Lead (main session) | `app/models.py`, `app/main.py`, `app/db.py`, `data/personas.json`, `CLAUDE.md`, integration, commits |
+| Lead (main session) | `app/models.py`, `app/main.py`, `app/dates.py`, `app/db.py`, `data/personas.json`, `CLAUDE.md`, `tests/test_api.py`, integration, commits |
+
+**Relay timing:** the UI owns the visible countdown (it paces replayed events, so the server reaches
+a pause long before the judge sees it). On expiry the UI posts `{"answer": "", "timeout": true}`.
+`app/dates.py` waits up to 120 s only to guard against a closed tab.
 
 ### HTTP API (served by `app/main.py`)
 | Method + path | Returns |
