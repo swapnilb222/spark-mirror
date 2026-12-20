@@ -62,28 +62,52 @@ The design follows published research, summarised with citations in [`docs/resea
 
 ## See it
 
-- **Video (90 s):** _link added at submission_
+- **Video (90 s):** [docs/spark-mirror-demo.mp4](docs/spark-mirror-demo.mp4): the Maya demo, start to finish, in replay mode.
 - **Run it yourself:** below. It needs no API key: the default mode replays real recorded runs.
 
 What a judge sees in the demo:
 
 1. Pick **Maya** ("easygoing, spontaneous") and watch her onboarding chat build her twin.
 2. Her twin card shows the gap: *Says "easygoing" · Acts: "I already booked the 7:15 table, just in case."*
-3. Matches: **Leo, 94% on paper** (the paper's pick) · **Pranav, 59%** (the twin's pick) · Sam is
-   blocked by the dealbreaker handshake (he smokes) · three people are filtered by preferences.
-4. Her twin goes on **both dates at once**. Click **Lift the curtain** to see what the humans never
-   see: both twins' private thoughts, signal tags and a live chemistry chart.
-5. The café gets the order wrong. Both dates **pause**, and the companion asks Maya a casual
-   question. Her answer steers her twin when the dates resume.
-6. **Leo: 94% on paper → 30% chemistry, "Mirror Trap"**: they both *called* themselves
-   spontaneous; only he meant it. **Pranav: 59% on paper → 77% chemistry, intro unlocked.**
-   A "Why this score" panel breaks the number down: signals on the date, feeling understood,
-   matched openness, repair after the mix-up, style match.
-7. *"Your profile picked Leo. Your twin picked Pranav."*
+3. Matches, **with no names**: nobody is identified until both sides say yes. **Match A, 94% on
+   paper** (the paper's pick) · **Match C, 59%** (the twin's pick) · Match B is blocked by the
+   dealbreaker handshake, without saying which dealbreaker · three people are filtered by preferences.
+4. Her twin goes on **both dates at once**: three scenes, 18 turns (a café, a walk in the rain,
+   somewhere quiet). The product view shows only progress. Click **Lift the curtain** for the
+   demo-only view: both twins' private thoughts, signal tags and a live chemistry chart.
+5. **Four check-ins.** At the café mix-up, the rain and the quiet moment, the companion asks Maya a
+   casual question and her answer steers her twin. The other person's human is asked too. After the
+   goodbye she is asked directly: *"After tonight, would you want to meet them?"* A human's "no"
+   always wins over the twins.
+6. **Match A fails: "Mirror Trap"**: they both *called* themselves spontaneous; only he meant it.
+   She sees only her own twin's side of it, never his words. **Match C: mutual yes, so the name is
+   revealed: "It's a match: meet Pranav"**, and only now can she read the date.
+7. *"Your profile picked Match A. Your twin picked Pranav."*
 
-Pick **Dev** for the other story: his top paper match, Zara, says she is "kind to everyone" and
-passes the handshake, then snaps at the waiter, which is Dev's dealbreaker. It never showed on any
-profile; it showed in behavior ("Emergent Dealbreaker").
+Pick **Dev** for the story that shows why the date has to happen at all. Both his matches pass
+every check before the date, and both fail it:
+
+- **His paper pick, Zara**, passes the handshake ("kind to everyone"), then snaps at the waiter:
+  his dealbreaker, visible only in behaviour (*Emergent Dealbreaker*).
+- **His twin's pick, Clara**, is the best match on twin traits (warm, curious, same pace, she gives
+  the reassurance he needs: twin fit 95). The date goes well. Then, somewhere quiet, they open
+  up: he leaves for two years of travel nursing in Auckland in March, and she has just got the keys
+  to a flat near her family in Dublin. Neither does long distance. Both twins say no
+  (*Hidden Values Clash*). No profile field, dealbreaker or trait rule could have seen it.
+
+### Why simulate the date at all?
+
+If twins could simply be matched on their traits, the date would add nothing. Research says they
+can't: in speed dating, how much one person wants *this particular* partner was unpredictable from
+100+ traits and preferences measured beforehand (Joel, Eastwick & Finkel 2017), and that
+pair-specific part is what predicts later dating. It only shows up in how two people respond to each
+other, so Spark Mirror runs the interaction, under friction, with both humans checking in. And the
+twin is only as good as its evidence: agents built from rich interviews track real people far
+better than ones built from a profile (Park et al. 2024), which is why the companion asks about what
+you *did*, not what you *are*.
+
+The demo makes the point with its own numbers: a formula over the twins' traits (twin fit) picks
+Clara for Dev at 95, and the date still filters her out.
 
 ## Run it
 
@@ -143,12 +167,18 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
   and what the scores are computed from.
 - **A handshake before the date.** The twins exchange yes/no answers to each other's dealbreakers
   ("Do you smoke?"). Neither side reveals its profile; an incompatible pair never dates.
-- **Friction, on purpose.** At turn 3 the café brings the wrong order and the waiter waits for an
-  answer; at turn 6 it starts pouring. Polite small talk tells you nothing; friction does.
-- **The human relay.** At the café mix-up the date pauses (saved to SQLite as a checkpoint) and the
-  companion asks the human a casual-sounding question. The answer steers the twin when the date
-  resumes. No answer in time: the twin falls back on its stored personality. Onboarding tells the
-  user up front that the companion may ask such questions.
+- **Three scenes, friction on purpose.** Turn 3: the café brings the wrong order. Turn 7: on the
+  walk, it starts pouring. Turn 13: a quiet corner where something personal comes up. Polite small
+  talk tells you nothing; friction and vulnerability do. Earlier scenes are compressed in code so
+  every prompt stays small.
+- **Humans in the loop, on both sides.** At each of those moments the date pauses (saved to
+  SQLite) and the companion asks each human a casual-sounding question; the answer steers their
+  twin. After the goodbye each human is asked directly whether they want to meet. No answer in
+  time: the twin falls back on its stored personality. Onboarding says up front that the companion
+  may ask such questions.
+- **Privacy by default.** Before a mutual yes the server sends the browser aliases only ("Match A")
+  and opaque ids: no name, job, city, picture or which dealbreaker failed, and the partner's name is
+  masked in every line (`app/privacy.py`). The conversation can be read only after a match.
 - **Guardrails in code, not just prompts**, on every message before the partner sees it: no
   personal details (phone, email, socials, workplace, address), no real-world commitments ("see
   you Friday"), and a twin may never claim to be fine with its own human's dealbreaker. Blocked
@@ -161,10 +191,15 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 - **Twin fit** (0-100): a small, readable rule table over the *twins*: does one side's need meet
   the other's habit? ("+15 Dev needs reassurance; Noor gives it"). It picks the second date.
 - **Chemistry** (0-100): the chart is computed turn by turn from the tags and feelings in the
-  private JSON. The final score blends that (60%) with transcript metrics: responsiveness (15%),
-  disclosure reciprocity (10%), repair after the two friction events (10%) and style matching (5%).
+  private JSON. The final score blends that (48%) with both humans' check-in answers (20%) and
+  transcript metrics: responsiveness (12%), disclosure reciprocity (8%), repair after the three
+  friction moments (8%) and style matching (4%).
+- **The introduction** needs a mutual yes from the twins, no human saying "no" at the last
+  check-in, and no dealbreaker showing up in behaviour.
 - **Clash type**: deterministic rules: *Emergent Dealbreaker*, *Chameleon* (agrees with
-  everything, no real signal), *Mirror Trap*, *Pacing Mismatch*.
+  everything, no real signal), *Anxiety Spiral* (both wait to be reassured, nobody makes a plan),
+  *Mirror Trap*, *Hidden Values Clash* (life plans pull apart, with no shared claim behind it),
+  *Pacing Mismatch*.
 - **Votes and the summary** are the only LLM parts. Each twin votes from its own side of the date,
   and the summary narrates numbers it is given.
 
@@ -179,6 +214,8 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 | The orchestrator is code, not an LLM | Turn order, friction, pauses and scoring are deterministic, testable and replayable. |
 | Second date = the twin's pick | Matching on behavior finds people that matching on self-description misses. |
 | Dealbreakers asked directly, style inferred | A guessed dealbreaker would be a broken guardrail. |
+| Privacy before a match, enforced on the server | The whole point is that you only meet, or even learn who someone is, after a mutual yes. Hiding names in the page isn't enough; the browser never receives them. |
+| A longer date with humans checking in on both sides | Matching twins on traits would make the date pointless; chemistry is pair-specific and shows only in the interaction, and the humans' own reactions count. |
 | Both dates at once, one question for both | Shows suspend-and-resume; the human is never asked the same thing twice. |
 
 ## Edge cases handled
