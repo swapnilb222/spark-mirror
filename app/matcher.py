@@ -5,6 +5,9 @@ Two scores on purpose, because the gap between them is the product's whole point
 * **paper_score** uses only the *paper* profiles (what people SAY). Self-described traits weigh
   most, because that is how a profile-based app would match and that is where the Mirror Trap
   hides: two people who both *call* themselves spontaneous look perfect on paper.
+  Research (docs/research.md §3d; Joel et al. 2017, Eastwick & Finkel 2008) says stated traits
+  and similarity predict almost nothing about a specific pair, so this score is kept only as the
+  industry-style baseline the demo argues against.
 * **twin_score** uses only the *behavioral twins* (how people ACT): does one side's need meet
   the other side's habit? It is a small, readable rule table over keyword features, so every
   point can be explained in the curtain view (see `twin_fit`).
@@ -112,22 +115,23 @@ def extract_features(person: Persona) -> TwinFeatures:
 
 TWIN_BASE = 50.0
 
-# Directional rules: (a's feature, b's feature, points, explanation). Checked both ways round,
+# Directional rules: (a's feature, b's feature, points, explanation). Each reason names the
+# behaviour in research terms (responsiveness, repair, bids, style matching; research.md §2, §3f). Checked both ways round,
 # because either person may be the one with the need.
 NEED_MEETS_HABIT: tuple[tuple[str, str, int, str], ...] = (
-    ("needs_structure", "plans_ahead", +12, "{a} needs a plan; {b} makes one"),
-    ("needs_reassurance", "offers_reassurance", +15, "{a} needs reassurance; {b} gives it"),
-    ("needs_structure", "avoids_structure", -20, "{a} needs a plan; {b} finds plans stifling"),
+    ("needs_structure", "plans_ahead", +12, "{a} needs a plan; {b} makes one (bid met: turning toward)"),
+    ("needs_reassurance", "offers_reassurance", +15, "{a} needs reassurance; {b} gives it (responsiveness)"),
+    ("needs_structure", "avoids_structure", -20, "{a} needs a plan; {b} finds plans stifling (bid likely missed)"),
     ("fixes_problems", "laughs_off_problems", -20,
-     "{a} wants problems taken seriously; {b} laughs them off"),
-    ("needs_reassurance", "harsh", -15, "{a} needs reassurance; {b} gets blunt under stress"),
-    ("watches_kindness", "harsh", -15, "{a} watches how people treat others; {b} can be curt"),
+     "{a} wants problems taken seriously; {b} laughs them off (repair misfires)"),
+    ("needs_reassurance", "harsh", -15, "{a} needs reassurance; {b} gets blunt under stress (low responsiveness)"),
+    ("watches_kindness", "harsh", -15, "{a} watches how people treat others; {b} can be curt (contempt risk)"),
 )
 MIRROR_PENALTY = -25        # a mirror offers nothing stable to fit with
 # Both sides have the feature: (points, explanation).
 SHARED_FEATURES: dict[str, tuple[int, str]] = {
-    "fixes_problems": (12, "both fix problems instead of joking past them"),
-    "curious": (8, "both ask real questions"),
+    "fixes_problems": (12, "both repair problems instead of joking past them (repair)"),
+    "curious": (8, "both ask real questions (follow-ups build liking)"),
 }
 SHARED_HUMOR_POINTS = 8
 SAME_PACE_POINTS, PACE_CLASH_POINTS = 8, -15            # pace gap 0 vs gap >= 2
@@ -141,7 +145,7 @@ def _directional_rules(a: TwinFeatures, b: TwinFeatures) -> list[tuple[int, str]
                 found.append((points, why.format(a=x.name, b=y.name)))
     for x in (a, b):
         if "mirrors" in x.flags:
-            found.append((MIRROR_PENALTY, f"{x.name} mirrors instead of having opinions"))
+            found.append((MIRROR_PENALTY, f"{x.name} mirrors instead of having opinions (perceived, not real, similarity)"))
     return found
 
 
@@ -153,9 +157,9 @@ def _shared_rules(a: TwinFeatures, b: TwinFeatures) -> list[tuple[int, str]]:
     if a.pace is not None and b.pace is not None:
         gap = abs(a.pace - b.pace)
         if gap == 0:
-            found.append((SAME_PACE_POINTS, "same conversational pace"))
+            found.append((SAME_PACE_POINTS, "same conversational pace (style matching)"))
         elif gap >= 2:
-            found.append((PACE_CLASH_POINTS, "very different conversational pace"))
+            found.append((PACE_CLASH_POINTS, "very different conversational pace (style mismatch)"))
     return found
 
 

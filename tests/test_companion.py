@@ -337,6 +337,10 @@ def test_onboarding_replay_is_valid_and_grounded(personas, pid):
 
     values = [s["value"] for s in steps if s["type"] == "accuracy"]
     assert values == sorted(values) and values[-1] > 0.7
+    assert len(values) == len(human_text)               # one accuracy update per human reply
+
+    state = c.state_from_persona(person)                # the replayed chat counts as "ready"
+    assert c.is_ready(state) and c.MIN_EXCHANGES <= state.exchanges <= c.MAX_EXCHANGES
 
 
 def test_trait_step_follows_the_message_that_revealed_it():
@@ -366,6 +370,122 @@ def test_malformed_onboarding_is_rejected(steps):
 
 def test_state_from_persona_supports_disputes_in_replay_mode(personas):
     state = c.state_from_persona(personas["maya"])
-    assert state.exchanges == 7 and c.is_ready(state)
+    assert state.exchanges == 8 and c.is_ready(state)
     assert c.dispute_trait(state, "dry humor").status == "disputed"
     assert personas["maya"].twin.traits[2].status == "active"   # the seed is not mutated
+
+
+# ---------------------------------------------------------------- research-grounded question arc
+
+
+@pytest.mark.parametrize("pid", ["maya", "dev"])
+def test_replay_questions_follow_the_arc_and_say_why(pid):
+    steps = c.load_onboarding(pid)
+    asked = [s for s in steps if s.get("from") == "companion" and "question" in s]
+    keys = [s["question"] for s in asked]
+    assert keys[0] == "into_lately" and "dealbreakers" in keys
+    assert len(keys) == len(set(keys)) >= 6             # each question asked once
+    for s in asked:                                     # curtain notes come from the arc itself
+        q = c.QUESTIONS[s["question"]]
+        assert (s["reveals"], s["basis"], s.get("probe")) == (q.reveals, q.basis, q.probe)
+    assert c.CONSENT_LINE in steps[0]["text"]
+
+
+@pytest.mark.parametrize("pid", ["maya", "dev"])
+def test_each_replay_runs_both_behavioral_probes_and_notes_the_reaction(pid):
+    steps = c.load_onboarding(pid)
+    messages = [s for s in steps if s["type"] == "message"]
+    probes = [i for i, s in enumerate(messages) if s.get("probe")]
+    assert {messages[i]["probe"] for i in probes} == {"capitalization", "disagreement"}
+    for i in probes:                                    # the very next human line is the data
+        reply = messages[i + 1]
+        assert reply["from"] == "human" and reply["noticed"].strip()
+
+
+def test_neither_demo_human_is_a_chameleon_under_disagreement():
+    for pid in ("maya", "dev"):
+        steps = c.load_onboarding(pid)
+        messages = [s for s in steps if s["type"] == "message"]
+        i = next(i for i, s in enumerate(messages) if s.get("probe") == "disagreement")
+        assert "agree" not in messages[i + 1]["text"].casefold()
+        assert "not instant agreement" in messages[i + 1]["noticed"].casefold() \
+            or "no instant agreement" in messages[i + 1]["noticed"].casefold()
+
+
+def test_replay_shows_the_demo_hook_quotes():
+    maya = " ".join(s["text"] for s in c.load_onboarding("maya") if s.get("from") == "human")
+    dev = " ".join(s["text"] for s in c.load_onboarding("dev") if s.get("from") == "human")
+    assert "I already booked the 7:15 table, just in case." in maya
+    assert "I like adventures, I just like knowing where the bathroom is." in dev
+
+
+@pytest.mark.parametrize("pid", ["maya", "dev"])
+def test_replay_pacing_matches_the_persona(personas, pid):
+    human = [s["text"] for s in c.load_onboarding(pid) if s.get("from") == "human"]
+    measured = c._pacing_from_messages(human)
+    assert measured.split(";")[0] == personas[pid].twin.pacing.split(";")[0]
+
+
+def test_no_question_asks_the_human_to_rate_themselves():
+    for q in [c.OPENER, *c.ARC]:
+        text = q.example.casefold()
+        assert not any(p in text for p in ("are you", "would you say you", "describe yourself"))
+
+
+def test_live_companion_walks_the_arc_with_dealbreakers_in_their_slot():
+    state = c.new_state("u1")
+    llm = ScriptedLLM(*[turn() for _ in range(7)])
+    for text in ("ceramics", "lost booking", "smoking", "told them", "nice!", "dinner", "nope"):
+        chat(state, text, llm)
+    systems = [call["system"] for call in llm.calls]
+    for i, q in enumerate(c.ARC[:7]):
+        if q.key == "dealbreakers":
+            assert c.ASK_DEALBREAKERS in systems[i]
+        else:
+            assert q.example in systems[i], q.key
+
+
+def test_live_companion_watches_the_reply_to_a_probe():
+    state = c.new_state("u1")
+    llm = ScriptedLLM(*[turn() for _ in range(6)])
+    for text in ("a", "b", "c", "d", "e", "f"):
+        chat(state, text, llm)
+    watching = [("behavioural probe" in call["system"]) for call in llm.calls]
+    probe_slots = [i for i, q in enumerate(c.ARC) if q.probe]
+    assert watching == [i - 1 in probe_slots for i in range(6)]
+
+
+def test_retest_takes_priority_over_the_next_arc_question():
+    state = _state_with_planner()
+    c.dispute_trait(state, "planner")
+    notes = c._directives(state)
+    assert any("planner" in n for n in notes)
+    assert not any(c.ARC[state.exchanges].example in n for n in notes)
+
+
+def test_after_the_arc_the_companion_follows_the_human():
+    state = c.new_state("u1")
+    state.exchanges, state.dealbreakers_asked_at = len(c.ARC), 2
+    assert c.FOLLOW_THEIR_LEAD in c._directives(state)
+
+
+def test_provider_failure_still_asks_the_arc_question_or_dealbreakers():
+    state, llm = c.new_state("u1"), ScriptedLLM(fail=True)
+    first = chat(state, "hey", llm)
+    second = chat(state, "fine", llm)
+    third = chat(state, "ok", llm)
+    assert first.reply == c.ARC[0].example and second.reply == c.ARC[1].example
+    assert third.reply == c.DEALBREAKER_QUESTION
+
+
+def test_onboarding_probe_must_be_known():
+    with pytest.raises(ValueError):
+        c.validate_steps([{"type": "message", "from": "companion", "text": "hi",
+                           "probe": "mind reading"}, {"type": "done"}])
+
+
+def test_instant_agreement_shows_as_a_mirroring_gap():
+    paper = Paper(headline="Independent, opinionated", self_traits=[], values=[], interests=[])
+    twin = c.twin_from_traits(c.new_state("u1"))
+    twin.traits = [c.Trait(name="agrees instantly", evidence="totally, same", confidence=0.7)]
+    assert c.paper_twin_gaps(paper, twin)[0]["acts"] == "agrees instantly"

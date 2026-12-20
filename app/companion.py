@@ -39,11 +39,97 @@ RETEST_STEP_UP = 0.15
 RETEST_STEP_DOWN = 0.25
 MIN_CONFIDENCE = 0.05         # a contradicted trait fades, but is never deleted
 
-OPENING_LINE = (
-    "Hey! I'm your companion — basically the friend who asks too many questions so your twin "
-    "doesn't have to. Heads-up: some things I ask later may shape how your twin acts on dates. "
-    "So, how's your week been?"
-)
+# ---------------------------------------------------------------- the question arc
+#
+# Research basis (docs/research.md, 2.4 and 3e): ask for EPISODES, not adjectives ("tell me about
+# the last time...": past-behaviour questions out-predict hypotheticals, Taylor & Small 2002), and
+# never ask someone to rate an evaluative trait like "easygoing" (self-report is weakest there,
+# Vazire 2010). The companion discloses a little first (Sprecher et al. 2013), asks one question at
+# a time and follows up (Huang et al. 2017). Two questions are not questions at all but behavioural
+# probes: the companion does something and watches what the human does back.
+
+
+@dataclass(frozen=True)
+class Question:
+    key: str
+    aim: str          # what the companion is trying to see, for the LLM
+    example: str      # a warm way to ask it; also the no-LLM fallback line
+    reveals: str      # what the answer shows (curtain view: "why the companion asked this")
+    basis: str        # the research it leans on
+    probe: str | None = None   # behavioural probe kind; the NEXT human reply is the data
+    watch: str = ""            # what to look for in that reply, and how to name it
+
+
+CONSENT_LINE = "Heads-up: some things I ask may shape how your twin acts on dates."
+
+OPENER = Question(
+    "into_lately", "Disclose something small, then ask what they're into lately.",
+    "I've been weirdly into sourdough videos this week. What's something you've been into lately "
+    "that you could talk about forever?",
+    "Enthusiasm and humour style; reply length is the pacing baseline.",
+    "Sprecher et al. 2013 (self-disclosure first); Tamir & Mitchell 2012")
+
+OPENING_LINE = ("Hey! I'm your companion, basically the friend who asks too many questions so your "
+                f"twin doesn't have to. {CONSENT_LINE} Me first: {OPENER.example}")
+
+DEALBREAKER_QUESTION = "Quick one while I remember: anything that's an instant no for you in a person?"
+
+# ARC[k] is what the companion moves on to in its reply to the human's (k+1)-th message.
+ARC = [
+    Question("plan_fell_apart", "How they behaved the last time a plan fell apart.",
+             "Tell me about the last time a plan completely fell apart. What actually happened?",
+             "Stress response: flexible or takes control when a plan breaks (the rainstorm).",
+             "Taylor & Small 2002 (past behaviour beats hypotheticals)"),
+    Question("cafe_order", "How they treated staff the last time an order went wrong.",
+             "Last time a café or restaurant got your order wrong, what did you actually do?",
+             "Treatment of staff; assertive or avoidant (the café mix-up).",
+             "Taylor & Small 2002; maps to the RUDE_TO_STAFF signal"),
+    Question("dealbreakers", "Their dealbreakers, asked directly.", DEALBREAKER_QUESTION,
+             "Hard no's. Asked straight: a dealbreaker is a stated choice, not a trait estimate.",
+             "research.md 3e: self-report is the right instrument here"),
+    Question("good_news", "Share a bit of your own good news. Ask nothing; just leave room.",
+             "Unrelated, but I finally finished a thing I'd been putting off for weeks. "
+             "Feels amazing.",
+             "Responsiveness: do they celebrate or ask about it, or move straight on?",
+             "Gable et al. 2004 (capitalization); Huang et al. 2017 (question-asking)",
+             probe="capitalization",
+             watch="Did they celebrate your news, ask about it, or move straight on? Name what "
+                   'they did, e.g. "celebrates others\' wins", "practical follow-ups", '
+                   '"moves on quickly".'),
+    Question("good_evening", "Their idea of a really good evening, start to finish.",
+             "Describe a really good evening, start to finish. No wrong answers.",
+             "Pacing, planning vs spontaneity, social energy; gives an opinion to probe next.",
+             "Aron et al. 1997 (the 'perfect day' theme)"),
+    Question("gentle_disagreement",
+             "Gently, warmly disagree with one specific thing they just said.",
+             "Hm, I think I'd do the opposite, honestly.",
+             "Do they hold their view, explore yours, or instantly agree (the chameleon sign)?",
+             "Tidwell et al. 2013 (perceived similarity); product logic",
+             probe="disagreement",
+             watch="Did they hold their view, explore yours, or instantly drop theirs? Name "
+                   'it, e.g. "holds own view", "open to other views", "agrees instantly" '
+                   "(instant agreement is the mirroring sign)."),
+    Question("last_disagreement", "What happened the last time they disagreed with someone "
+             "they like.",
+             "When you and someone you like disagree, what usually happens? Walk me through "
+             "the last one.",
+             "Conflict style: withdraw, escalate, or repair.",
+             "Gottman et al. 1998; Yeomans et al. 2020"),
+    Question("first_impression", "What people get wrong about them at first.",
+             "What do people usually get wrong about you when they first meet you?",
+             "Self-view vs the impression they make (feeds the paper vs twin gap).",
+             "Vazire 2010"),
+    Question("two_am_call", "Who they'd call at 2am, and what that person does.",
+             "Who's your 2am phone call, and what do they do that makes them that person?",
+             "What they value in others: responsiveness, loyalty, fun.",
+             "Reis & Shaver 1988; McAdams & McLean 2013 (communion)"),
+    Question("turning_point", "A moment their life changed direction.",
+             "Was there a moment when your life changed direction? What happened?",
+             "Values, and whether setbacks are told as redemption or as damage.",
+             "McAdams & McLean 2013 (narrative identity)"),
+]
+QUESTIONS = {q.key: q for q in [OPENER, *ARC]}
+PROBES = {q.probe for q in ARC if q.probe}
 
 
 # ---------------------------------------------------------------- state
@@ -126,11 +212,22 @@ class _TwinSummary(BaseModel):
 
 SYSTEM_PROMPT = """You are the human's private companion in Spark Mirror, a dating app where an \
 AI twin goes on dates for them. You are a warm, curious, casual friend: not a therapist, not a \
-form. Reply in 1-3 short sentences, ask one question at a time, keep it light and a bit funny. \
-No lists, no clinical words.
+form, never a test. Reply in 1-3 short sentences and keep it light and a bit funny. No lists, no \
+clinical words.
 
-Your hidden job is to notice how they actually come across (tone, humor, pacing, how they handle \
-plans going wrong or conflict, what they value) and report candidate traits.
+How you ask:
+- First react to one specific thing they just said (a detail, a laugh, a tiny follow-up), then \
+ask ONE question.
+- Ask for episodes, not adjectives: "tell me about the last time...", "what did you actually \
+do?". Never ask them to rate themselves ("are you easygoing?"): people judge those traits in \
+themselves worst, so you infer them from how they tell their stories.
+- Share a little about yourself now and then, so it feels mutual.
+- Optional, once: a light self-deprecating joke; whether they play along shows their humour.
+- Short answers are fine. How long and how fast they write is itself information.
+
+Your hidden job is to notice how they actually come across (tone, humour, pacing, how they handle \
+broken plans and conflict, how they treat staff, how they respond to your news and to \
+disagreement, what they value) and report candidate traits.
 Traits:
 - Infer only from the human's own messages. "evidence" must be copied word for word from ONE \
 human message: a short exact quote, never a paraphrase.
@@ -153,16 +250,14 @@ ASK_RETEST = ("In this reply, slip in a natural, indirect question whose answer 
 JUDGE_RETEST = ("Your previous question probed \"{trait}\". In \"retest\", say whether their "
                 "latest message supports it (true), contradicts it (false) or doesn't say (null), "
                 "with a word-for-word quote from that message as evidence.")
+ASK_NEXT = ("Next, move the chat towards this (adapt it to what they just said): {aim} "
+            "For example: \"{example}\"")
+WATCH_PROBE = ("Your previous message was a quiet behavioural probe. {watch} If their reply "
+               "shows it, report it as a trait with a word-for-word quote. Never mention the probe.")
+FOLLOW_THEIR_LEAD = "Follow their lead: a curious follow-up on what they just said."
 SAY_READY = "You know them well enough now; you may mention their twin is ready, but keep chatting."
 
-FALLBACK_QUESTIONS = [
-    "Tell me about a recent weekend you actually enjoyed?",
-    "What's something small that instantly makes your day better?",
-    "Quick one: anything that's an instant no for you in a person?",
-    "Say a plan falls apart last minute. What do you do?",
-    "What makes someone fun to be around for you?",
-    "Describe your ideal first date in one line?",
-]
+FALLBACK_QUESTIONS = [q.example for q in ARC if not q.probe]
 EMPTY_REPLY = "Take your time. Say anything, even just \"hi\"."
 UNREADABLE_REPLY = "Ha, I'll take that as a vibe. Tell me in words, though?"
 TRUNCATED_NOTE = " (That was a lot, so I read the first part.)"
@@ -359,15 +454,32 @@ def to_dealbreakers(labels: list[str]) -> list[Dealbreaker]:
 # ---------------------------------------------------------------- the live chat turn
 
 
+def _arc_step(state: CompanionState, offset: int = 0) -> Question | None:
+    index = state.exchanges + offset
+    return ARC[index] if 0 <= index < len(ARC) else None
+
+
 def _directives(state: CompanionState) -> list[str]:
-    """Per-turn instructions, decided in code so the flow is predictable and testable."""
+    """Per-turn instructions, decided in code so the flow is predictable and testable.
+
+    Priority for what the reply asks: dealbreakers (once, on schedule) > a disputed trait's
+    re-test > the next question in the arc > the human's own lead.
+    """
     notes = []
     if state.retest_asking:
         notes.append(JUDGE_RETEST.format(trait=state.retest_asking))
+    previous = _arc_step(state, -1)
+    if previous and previous.probe:
+        notes.append(WATCH_PROBE.format(watch=previous.watch))
+    step = _arc_step(state)
     if state.dealbreakers_asked_at is None and state.exchanges >= DEALBREAKER_ASK_AT:
         notes.append(ASK_DEALBREAKERS)
     elif state.retest_queue:
         notes.append(ASK_RETEST.format(trait=state.retest_queue[0]))
+    elif step and step.key != "dealbreakers":
+        notes.append(ASK_NEXT.format(aim=step.aim, example=step.example))
+    else:
+        notes.append(FOLLOW_THEIR_LEAD)
     if is_ready(state):
         notes.append(SAY_READY)
     return notes
@@ -401,8 +513,12 @@ async def _ask_llm(state: CompanionState, llm: LLM, notes: list[str]) -> _Compan
 
 
 def _fallback_question(state: CompanionState, notes: list[str]) -> str:
+    """A question that still follows the arc when the LLM is down (probes need the LLM)."""
     if ASK_DEALBREAKERS in notes:
-        return FALLBACK_QUESTIONS[2]
+        return DEALBREAKER_QUESTION
+    step = _arc_step(state)
+    if step and not step.probe and step.key != "dealbreakers":
+        return step.example
     return FALLBACK_QUESTIONS[state.exchanges % len(FALLBACK_QUESTIONS)]
 
 
@@ -560,10 +676,11 @@ CONTRADICTIONS = [
                   "Claims kindness, but is short with people when stressed."),
     Contradiction(("loves everything you love",),
                   ("mirrors", "mirroring", "no stable opinions", "agrees with everything",
-                   "people-pleasing"),
+                   "agrees instantly", "people-pleasing"),
                   "'Loves everything you love' is a promise to mirror: no opinions of their own."),
     Contradiction(("independent", "opinionated", "strong opinions"),
-                  ("mirrors", "mirroring", "no stable opinions", "agrees with everything"),
+                  ("mirrors", "mirroring", "no stable opinions", "agrees with everything",
+                   "agrees instantly"),
                   "Claims independence, but mirrors whoever they're with."),
     Contradiction(("reliable", "punctual", "dependable"),
                   ("late", "flaky", "unreliable"),
@@ -662,3 +779,9 @@ def _validate_step(step: dict) -> None:
     elif kind == "accuracy":
         if not 0 <= float(step["value"]) <= 1:
             raise ValueError("accuracy must be within 0..1")
+    # Optional curtain-view notes on messages; the UI may ignore them.
+    for field in ("question", "reveals", "basis", "noticed"):
+        if field in step and not isinstance(step[field], str):
+            raise ValueError(f"{field} must be text")
+    if "probe" in step and step["probe"] not in PROBES:
+        raise ValueError(f"unknown probe {step['probe']!r}")

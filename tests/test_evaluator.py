@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from app.db import load_personas
-from app.evaluator import (CHAMELEON_CAP, MAX_STEP, START_CHEMISTRY, classify_clash, evaluate,
+from app.evaluator import (CHAMELEON_CAP, GOOD_DATE, MAX_STEP, START_CHEMISTRY, classify_clash, evaluate,
                            final_chemistry, running_chemistry, transcript_for, turn_step)
 from app.models import Persona, TurnOutput
 
@@ -66,7 +66,7 @@ def test_tags_and_vibe_move_the_line():
 
 
 def test_one_turn_never_jumps_more_than_max_step():
-    huge = out(["SHARED_LAUGH", "REASSURED", "VALUES_ALIGN", "PLAN_OFFERED"], 1.0)
+    huge = out(["SHARED_LAUGH", "FELT_UNDERSTOOD", "VALUES_ALIGN", "REPAIR_ATTEMPT"], 1.0)
     assert turn_step(huge) == MAX_STEP
     assert turn_step(out(["RUDE_TO_STAFF", "DISMISSED"], -1.0)) == -MAX_STEP
 
@@ -77,12 +77,12 @@ def test_chemistry_bends_towards_the_bounds_and_can_recover():
     assert 0 <= low < 5
     assert running_chemistry(awful + [out(["SHARED_LAUGH"], 0.5)]) > low
 
-    great = [out(["REASSURED"], 1.0)] * 10
+    great = [out(["FELT_UNDERSTOOD"], 1.0)] * 10
     assert 90 < running_chemistry(great) < 100       # close to the top, never flat at 100
 
 
 def test_a_bad_moment_still_shows_on_a_great_date():
-    great = [out(["REASSURED"], 1.0)] * 8
+    great = [out(["FELT_UNDERSTOOD"], 1.0)] * 8
     peak = running_chemistry(great)
     assert peak - running_chemistry(great + [out(["DISMISSED"], -0.6)]) >= 8
 
@@ -109,7 +109,7 @@ def test_mirroring_is_neutral_while_the_date_runs():
 # ---------------------------------------------------------------- final chemistry + chameleon
 
 def test_chameleon_is_capped_even_when_the_date_felt_great():
-    turns = date("dev", "tess", [out(["CURIOUS_QUESTION"], 0.6), out(["MIRRORING"], 0.8)] * 6)
+    turns = date("dev", "tess", [out(["FOLLOW_UP_QUESTION"], 0.6), out(["MIRRORING"], 0.8)] * 6)
     assert running_chemistry([t["private"] for t in turns]) > 80
     assert final_chemistry(turns) == CHAMELEON_CAP
 
@@ -117,17 +117,17 @@ def test_chameleon_is_capped_even_when_the_date_felt_great():
 def test_soft_chameleon_never_disagrees():
     # Tess mirrors on 2 of 6 turns and never shows a negative signal: still no real signal.
     tess = [out(["MIRRORING"], 0.5), out(["SHARED_LAUGH"], 0.5), out([], 0.4)] * 2
-    dev = [out(["CURIOUS_QUESTION"], 0.5)] * 6
+    dev = [out(["FOLLOW_UP_QUESTION"], 0.5)] * 6
     turns = date("dev", "tess", [x for pair in zip(dev, tess) for x in pair])
     assert final_chemistry(turns) <= CHAMELEON_CAP
 
 
 def test_occasional_mirroring_with_real_opinions_is_not_a_chameleon(cast):
-    pranav = [out(["MIRRORING"], 0.5), out(["PLAN_OFFERED"], 0.6), out(["PACING_CLASH"], -0.2)] * 2
+    pranav = [out(["MIRRORING"], 0.5), out(["REPAIR_ATTEMPT"], 0.6), out(["PACING_CLASH"], -0.2)] * 2
     maya = [out(["SHARED_LAUGH"], 0.5)] * 6
     turns = date("maya", "pranav", [x for pair in zip(maya, pranav) for x in pair])
     assert final_chemistry(turns) > CHAMELEON_CAP
-    assert classify_clash(cast["maya"], cast["pranav"], turns, final_chemistry(turns)) is None
+    assert classify_clash(cast["maya"], cast["pranav"], turns, GOOD_DATE) is None
 
 
 # ---------------------------------------------------------------- clash types
@@ -165,7 +165,7 @@ def test_pacing_mismatch_when_pacing_clashes_dominate(cast):
 
 
 def test_no_clash_on_a_good_date(cast):
-    turns = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 3)
+    turns = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 3)
     assert classify_clash(cast["maya"], cast["pranav"], turns, 85) is None
 
 
@@ -182,7 +182,7 @@ def test_vote_transcript_hides_the_partners_private_thoughts(cast):
 
 def leo_date() -> list[dict]:
     return date("maya", "leo", [
-        out(["PLAN_OFFERED"], 0.2), out(["SHARED_LAUGH"], 0.4),
+        out(["REPAIR_ATTEMPT"], 0.2), out(["SHARED_LAUGH"], 0.4),
         out(["DISMISSED", "BOUNDARY_HIT"], -0.8), out(["SHARED_LAUGH"], 0.3),
         out(["DISMISSED"], -0.7), out([], 0.1),
         out(["VALUES_CLASH"], -0.6), out(["SHARED_LAUGH"], 0.2),
@@ -211,15 +211,18 @@ def test_evaluate_mirror_trap_verdict(cast):
 
 
 def test_evaluate_mutual_yes_unlocks_the_intro(cast):
-    turns = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    turns = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
     llm = ScriptedLLM({**yes_votes("mp", "maya", "pranav"), "mp/verdict": "A calm, kind match."})
     verdict = run(evaluate(cast["maya"], cast["pranav"], turns, llm, "mp"))
     assert verdict.intro_unlocked and verdict.clash_type is None
-    assert verdict.chemistry_score >= 80
+    # Placeholder speech carries no transcript metrics, so the composite sits below the signals.
+    assert verdict.chemistry_score >= GOOD_DATE
+    assert verdict.components["signals"] >= 80 and verdict.components["repair"] == 100
+    assert set(verdict.metrics) >= {"lsm", "followup_rate", "reciprocity", "repair", "balance"}
 
 
 def test_evaluate_falls_back_when_every_llm_call_fails(cast):
-    good = date("maya", "pranav", [out(["PLAN_OFFERED"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    good = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
     verdict = run(evaluate(cast["maya"], cast["pranav"], good, ScriptedLLM(), "x"))
     assert all(v.yes for v in verdict.votes) and verdict.intro_unlocked
     assert "fell back" in verdict.votes[0].reason
@@ -239,3 +242,10 @@ def test_evaluate_accepts_private_as_plain_dicts(cast):
 def test_evaluate_handles_an_empty_date(cast):
     verdict = run(evaluate(cast["maya"], cast["pranav"], [], ScriptedLLM(), "e"))
     assert verdict.chemistry_score == START_CHEMISTRY and verdict.evidence == []
+
+
+def test_reciprocated_disclosure_earns_a_bonus():
+    """§3f: DISCLOSED is +1, and +2 more when the partner's next turn discloses too."""
+    alone = running_chemistry([out(["DISCLOSED"], 0.0), out([], 0.0)])
+    matched = running_chemistry([out(["DISCLOSED"], 0.0), out(["DISCLOSED"], 0.0)])
+    assert alone == 51 and matched == round(50 + 3 + 1 * (100 - 53) / 50, 1)

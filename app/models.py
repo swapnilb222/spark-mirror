@@ -84,11 +84,22 @@ class HandshakeResult(BaseModel):
 
 # ---------------------------------------------------------------- the date
 
+# Grounded in docs/research.md §3b (responsiveness, follow-up questions, reciprocal disclosure,
+# capitalization, repair). Tags about the partner are emitted by the receiver: responsiveness is
+# what the partner feels, and it stops a twin awarding itself virtue tags.
 SignalTag = Literal[
-    "SHARED_LAUGH", "CURIOUS_QUESTION", "REASSURED", "PLAN_OFFERED", "VALUES_ALIGN",
-    "BOUNDARY_HIT", "DISMISSED", "PACING_CLASH", "VALUES_CLASH", "ANXIETY_SPIKE",
-    "RUDE_TO_STAFF", "MIRRORING",
+    "FELT_UNDERSTOOD", "FOLLOW_UP_QUESTION", "DISCLOSED", "CELEBRATED", "SHARED_LAUGH",
+    "REPAIR_ATTEMPT", "VALUES_ALIGN",
+    "DISMISSED", "VALUES_CLASH", "BOUNDARY_HIT", "PACING_CLASH", "RUDE_TO_STAFF", "MIRRORING",
 ]
+
+# Tags from before the research pass, so older recordings and models that use them still score.
+# ANXIETY_SPIKE is dropped on purpose (private nervousness is a poor signal; vibe_delta covers it).
+LEGACY_TAGS = {
+    "CURIOUS_QUESTION": "FOLLOW_UP_QUESTION",
+    "REASSURED": "FELT_UNDERSTOOD",
+    "PLAN_OFFERED": "REPAIR_ATTEMPT",
+}
 
 
 class TurnOutput(BaseModel):
@@ -108,6 +119,7 @@ class TurnOutput(BaseModel):
             return []
         known = set(get_args(SignalTag))
         normalized = [t.strip().upper() for t in tags if isinstance(t, str)]
+        normalized = [LEGACY_TAGS.get(t, t) for t in normalized]
         return list(dict.fromkeys(t for t in normalized if t in known))   # keep order, no repeats
 
     @field_validator("vibe_delta", mode="before")
@@ -156,6 +168,11 @@ class Verdict(BaseModel):
     evidence: list[Evidence]
     votes: list[Vote]
     intro_unlocked: bool               # only on a mutual yes
+    # Transcript metrics computed in code (docs/research.md §3c), e.g. {"lsm": 0.82,
+    # "followup_rate": 0.4, "reciprocity": 0.7, "repair": 1.0, "balance": 0.9}. Shown in the curtain.
+    metrics: dict[str, float] = {}
+    # Each part of the chemistry composite (§3f), 0..100: {"signals", "responsiveness", ...}.
+    components: dict[str, float] = {}
 
 
 class DateEvent(BaseModel):

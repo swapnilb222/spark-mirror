@@ -11,6 +11,7 @@ from collections import Counter
 from pydantic import BaseModel
 
 from app.llm import LLM
+from app.metrics import transcript_metrics
 from app.matcher import paper_score, self_trait_overlap
 from app.models import ClashType, Evidence, Persona, SignalTag, TurnOutput, Verdict, Vote
 
@@ -20,24 +21,29 @@ START_CHEMISTRY = 50.0
 VIBE_WEIGHT = 8.0      # a twin's vibe_delta (-1..1) moves the line up to 8 points
 MAX_STEP = 12.0        # one turn never moves the line more than this: visible, never wild
 
-# Points per signal tag. MIRRORING is 0 live (it *feels* pleasant) and is punished at the end.
+# Points per signal tag (docs/research.md §3f). Responsiveness (FELT_UNDERSTOOD) weighs most;
+# VALUES_CLASH is mild (receptive disagreement reads fine); DISMISSED stays heavy. DISCLOSED earns
+# +1, plus DISCLOSURE_BONUS when the partner's next turn discloses too (reciprocity, §3c M3).
+# MIRRORING is 0 live (it *feels* pleasant) and is punished at the end.
 TAG_WEIGHTS: dict[str, float] = {
-    "SHARED_LAUGH": +4, "CURIOUS_QUESTION": +3, "REASSURED": +5, "PLAN_OFFERED": +4,
-    "VALUES_ALIGN": +5,
-    "BOUNDARY_HIT": -6, "DISMISSED": -6, "PACING_CLASH": -4, "VALUES_CLASH": -6,
-    "ANXIETY_SPIKE": -4, "RUDE_TO_STAFF": -10,
+    "FELT_UNDERSTOOD": +5, "CELEBRATED": +4, "SHARED_LAUGH": +4, "FOLLOW_UP_QUESTION": +3,
+    "REPAIR_ATTEMPT": +3, "VALUES_ALIGN": +3, "DISCLOSED": +1,
+    "VALUES_CLASH": -3, "PACING_CLASH": -3, "DISMISSED": -6, "BOUNDARY_HIT": -6,
+    "RUDE_TO_STAFF": -10,
     "MIRRORING": 0,
 }
+DISCLOSURE_BONUS = 2.0
 NEGATIVE_TAGS = frozenset(tag for tag, w in TAG_WEIGHTS.items() if w < 0)
 
 # How evidence explains each tag, from the speaking twin's point of view.
 TAG_MEANINGS: dict[str, str] = {
-    "SHARED_LAUGH": "shared a laugh", "CURIOUS_QUESTION": "asked a curious question",
-    "REASSURED": "felt reassured", "PLAN_OFFERED": "a plan was offered",
+    "FELT_UNDERSTOOD": "felt understood", "FOLLOW_UP_QUESTION": "got a real follow-up question",
+    "DISCLOSED": "opened up", "CELEBRATED": "their good news was celebrated",
+    "SHARED_LAUGH": "shared a laugh", "REPAIR_ATTEMPT": "a repair after friction",
     "VALUES_ALIGN": "values lined up", "BOUNDARY_HIT": "a boundary was hit",
     "DISMISSED": "felt dismissed", "PACING_CLASH": "the pace felt off",
-    "VALUES_CLASH": "values clashed", "ANXIETY_SPIKE": "anxiety spiked",
-    "RUDE_TO_STAFF": "rudeness to staff", "MIRRORING": "mirrored instead of sharing an opinion",
+    "VALUES_CLASH": "values clashed", "RUDE_TO_STAFF": "rudeness to staff",
+    "MIRRORING": "mirrored instead of sharing an opinion",
 }
 
 
@@ -45,9 +51,15 @@ def clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
     return max(low, min(high, value))
 
 
-def turn_step(output: TurnOutput) -> float:
-    """How far one turn moves the chemistry line (may be negative), capped at +/- MAX_STEP."""
+def turn_step(output: TurnOutput, next_output: TurnOutput | None = None) -> float:
+    """How far one turn moves the chemistry line (may be negative), capped at +/- MAX_STEP.
+
+    next_output is the partner's reply: a disclosure answered by a disclosure earns the bonus.
+    """
     raw = VIBE_WEIGHT * output.vibe_delta + sum(TAG_WEIGHTS[tag] for tag in output.signal_tags)
+    if ("DISCLOSED" in output.signal_tags and next_output is not None
+            and "DISCLOSED" in next_output.signal_tags):
+        raw += DISCLOSURE_BONUS
     return clamp(raw, -MAX_STEP, MAX_STEP)
 
 
@@ -59,8 +71,8 @@ def running_chemistry(outputs: list[TurnOutput]) -> float:
     chart went flat; now a great date bends towards 100, and one bad moment still shows.
     """
     chemistry = START_CHEMISTRY
-    for output in outputs:
-        step = turn_step(output)
+    for i, output in enumerate(outputs):
+        step = turn_step(output, outputs[i + 1] if i + 1 < len(outputs) else None)
         headroom = (100.0 - chemistry) if step > 0 else chemistry
         chemistry = clamp(chemistry + step * headroom / START_CHEMISTRY)
     return round(chemistry, 1)
@@ -97,13 +109,45 @@ def chameleon_speakers(turns: list[dict]) -> list[str]:
     return [speaker for speaker, outs in by_speaker.items() if is_chameleon(outs)]
 
 
-def final_chemistry(turns: list[dict]) -> float:
+# §3f composite weights. Signals (each twin's felt experience) carry most of the score.
+COMPOSITE_WEIGHTS: dict[str, float] = {
+    "signals": 0.60, "responsiveness": 0.15, "reciprocity": 0.10, "repair": 0.10, "style": 0.05}
+INTERROGATION_PENALTY = 5.0   # per side that only asks questions and never shares (§3c M2)
+# §3f wants LSM z-scored against all recorded dates; we have too few, so map it linearly instead:
+# 0.60 (clearly different styles) -> 0, 0.95 (near-identical) -> 100, clamped.
+LSM_LOW, LSM_HIGH = 0.60, 0.95
+
+
+def components(outputs: list[TurnOutput], m: dict[str, float]) -> dict[str, float]:
+    """Each part of the §3f composite on a 0..100 scale."""
+    return {k: round(v, 1) for k, v in {
+        "signals": running_chemistry(outputs),
+        "responsiveness": 100 * (0.5 * m["followup_capped"] + 0.5 * min(m["appreciation"] / 4, 1)),
+        "reciprocity": clamp(100 * m["reciprocity"] + (5 if m["escalation"] > 0 else 0)),
+        "repair": 100 * m["repair"],
+        "style": clamp(100 * (m["lsm"] - LSM_LOW) / (LSM_HIGH - LSM_LOW)),
+    }.items()}
+
+
+def score_date(turns: list[dict]) -> tuple[float, dict[str, float], dict[str, float]]:
+    """(final chemistry, metrics, components). Composite, then interrogation and mirroring
+    penalties, then the chameleon cap: LSM never lifts a chameleon (a mirror matches style)."""
     outputs = [private(t) for t in turns]
-    mirrors = sum(o.signal_tags.count("MIRRORING") for o in outputs)
-    score = clamp(running_chemistry(outputs) - MIRROR_END_PENALTY * mirrors)
+    m = transcript_metrics(turns)
+    if not outputs:   # nothing happened: the neutral start, not a composite of zeros
+        return START_CHEMISTRY, m, {}
+    parts = components(outputs, m)
+    score = sum(COMPOSITE_WEIGHTS[k] * parts[k] for k in COMPOSITE_WEIGHTS)
+    score -= INTERROGATION_PENALTY * m["interrogating_sides"]
+    score -= MIRROR_END_PENALTY * sum(o.signal_tags.count("MIRRORING") for o in outputs)
+    score = clamp(score)
     if chameleon_speakers(turns):
         score = min(score, CHAMELEON_CAP)
-    return round(score, 1)
+    return round(score, 1), m, parts
+
+
+def final_chemistry(turns: list[dict]) -> float:
+    return score_date(turns)[0]
 
 
 # ---------------------------------------------------------------- clash type
@@ -275,7 +319,7 @@ async def narrate(facts: str, fallback: str, llm: LLM, call_prefix: str) -> str:
 async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_prefix: str) -> Verdict:
     """Score a finished date. turns = [{turn, speaker, speech, private: TurnOutput}]."""
     paper = paper_score(a, b)
-    chemistry = final_chemistry(turns)
+    chemistry, metrics, parts = score_date(turns)
     votes = [await cast_vote(p, turns, llm, call_prefix, chemistry) for p in (a, b)]
     intro = all(v.yes for v in votes)
     clash = classify_clash(a, b, turns, chemistry, mutual_yes=intro)
@@ -284,4 +328,5 @@ async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_pre
                             fallback_summary(a, b, paper, chemistry, clash, intro),
                             llm, call_prefix)
     return Verdict(paper_score=paper, chemistry_score=chemistry, clash_type=clash,
-                   summary=summary, evidence=evidence, votes=votes, intro_unlocked=intro)
+                   summary=summary, evidence=evidence, votes=votes, intro_unlocked=intro,
+                   metrics=metrics, components=parts)
