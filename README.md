@@ -194,10 +194,8 @@ batching to cut cost; stopping a date early when it is clearly over.
 
 ## How AI tools were used
 
-- **Brainstorming:** the first version of the idea was talked through with Gemini; the notes from
-  that conversation were the starting point for the design.
 - **Design and build:** Claude Code (Claude Opus) was used throughout. It interviewed me about the
-  idea, pointed out flaws, and the decisions were made together and recorded in `CLAUDE.md`. Five
+  idea, pointed out flaws, and the decisions were made together and kept in a living design doc. Five
   Claude agents then built separate modules in parallel against shared contracts (schemas, API,
   events), and the main session reviewed, integrated, tested and fixed their work. Product decisions
   were mine: the dating-app framing, two isolated twins, the async human relay, the

@@ -19,3 +19,6 @@ Thumbs.db
 
 # Unfinished recording branches (scripts/record.py resumes from these)
 *.partial
+
+# Local design doc for the build sessions (not part of the submission)
+CLAUDE.md
