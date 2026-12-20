@@ -68,6 +68,11 @@ class MatchCandidate(BaseModel):
     status: Literal["eligible", "blocked_handshake", "filtered_preferences"]
     reason: str | None = None          # e.g. "Dealbreaker: Smoking"
     pick: Literal["paper", "twin"] | None = None   # which of the two dates this candidate gets
+    # Public dating-card details, so the match list reads like profiles (never the twin itself).
+    age: int | None = None
+    job: str | None = None
+    city: str | None = None
+    headline: str | None = None
 
 
 class HandshakeExchange(BaseModel):

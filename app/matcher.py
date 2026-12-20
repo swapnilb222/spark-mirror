@@ -189,16 +189,22 @@ def _handshake() -> Callable:
 
 def _candidate(human: Persona, match: Persona, handshake: Callable) -> MatchCandidate:
     if not mutually_interested(human, match):
-        return MatchCandidate(persona_id=match.id, name=match.name, paper_score=0,
+        return MatchCandidate(**_card(match), paper_score=0,
                               status="filtered_preferences", reason="Not mutually interested")
     paper = paper_score(human, match)
     result = handshake(human, match)
     if not result.passed:
-        return MatchCandidate(persona_id=match.id, name=match.name, paper_score=paper,
+        return MatchCandidate(**_card(match), paper_score=paper,
                               status="blocked_handshake", reason=f"Dealbreaker: {result.failed_on}")
     fit, reasons = twin_fit(human, match)
-    return MatchCandidate(persona_id=match.id, name=match.name, paper_score=paper,
+    return MatchCandidate(**_card(match), paper_score=paper,
                           twin_score=fit, twin_reasons=reasons, status="eligible")
+
+
+def _card(match: Persona) -> dict:
+    """The public profile fields every candidate carries: id, name, age, job, city, paper headline."""
+    return {"persona_id": match.id, "name": match.name, "age": match.age, "job": match.job,
+            "city": match.city, "headline": match.paper.headline}
 
 
 def rank_matches(human: Persona, pool: list[Persona]) -> list[MatchCandidate]:
