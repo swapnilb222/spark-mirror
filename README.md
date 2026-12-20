@@ -35,6 +35,31 @@ The app keeps **two profiles** for everyone, on purpose:
 The gap between them is the product. If you fake your paper profile, it gets you matched, and then
 your twin, acting like the real you, shows the truth on the date. **Faking defeats itself.**
 
+### Grounded in relationship science
+
+The design follows published research, summarised with citations in [`docs/research.md`](docs/research.md):
+
+- **Why paper matching fails.** Stated preferences barely predict who people actually want after
+  meeting them (Eastwick & Finkel 2008), and 100+ pre-date traits could not predict pair-specific
+  desire in speed dating (Joel, Eastwick & Finkel 2017). Spark Mirror keeps the paper score only as
+  the contrast, and uses it for nothing but hard filters.
+- **What sparks chemistry.** Feeling understood (perceived responsiveness; Reis & Shaver 1988),
+  follow-up questions (Huang et al. 2017), reciprocal self-disclosure that deepens step by step
+  (Aron et al. 1997; Sprecher et al. 2013), shared laughter and repair after friction. These are
+  the twins' signal tags, and the date's 12 turns go *arrive → mix-up → open up → rain → go deeper →
+  reflect → goodbye*.
+- **Measured in code, not by an LLM.** Language style matching (Ireland et al. 2011), follow-up
+  rate, disclosure reciprocity, turn balance and repair success are computed from the transcript
+  and shown in a "Why this score" breakdown.
+- **How the mirror is built.** The companion asks about what you *did* ("the last time a plan fell
+  apart, what did you do?") rather than what you *are*, because past behaviour predicts better
+  than self-description (Taylor & Small 2002; Vazire 2010). It also runs two quiet behavioural
+  probes: it shares its own good news (do you celebrate or move on?) and gently disagrees with you
+  (do you hold your view or agree instantly?).
+- **What twins can't know**, and the app says so: physical attraction and real-time reply speed
+  matter a lot in real first meetings, so the twin is a **filter and a rehearsal, never a proxy**.
+  Humans meet only after a mutual yes, as themselves.
+
 ## See it
 
 - **Video (90 s):** _link added at submission_
@@ -50,8 +75,10 @@ What a judge sees in the demo:
    see: both twins' private thoughts, signal tags and a live chemistry chart.
 5. The café gets the order wrong. Both dates **pause**, and the companion asks Maya a casual
    question. Her answer steers her twin when the dates resume.
-6. **Leo: 94% on paper → 17% chemistry, "Mirror Trap"**: they both *called* themselves
-   spontaneous; only he meant it. **Pranav: 59% on paper → 94% chemistry, intro unlocked.**
+6. **Leo: 94% on paper → 30% chemistry, "Mirror Trap"**: they both *called* themselves
+   spontaneous; only he meant it. **Pranav: 59% on paper → 77% chemistry, intro unlocked.**
+   A "Why this score" panel breaks the number down: signals on the date, feeling understood,
+   matched openness, repair after the mix-up, style match.
 7. *"Your profile picked Leo. Your twin picked Pranav."*
 
 Pick **Dev** for the other story: his top paper match, Zara, says she is "kind to everyone" and
@@ -110,8 +137,9 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
   *speech* across. Each twin's memory holds its own thoughts and the partner's words, never the
   partner's profile or private thoughts.
 - **Two channels.** The date is natural English, because chemistry lives in tone and humor. Each
-  turn also returns private JSON: a thought, signal tags (`DISMISSED`, `REASSURED`,
-  `RUDE_TO_STAFF`, ...) and how the turn changed the twin's feeling. That is what the curtain shows
+  turn also returns private JSON: a thought, signal tags (`FELT_UNDERSTOOD`,
+  `FOLLOW_UP_QUESTION`, `DISMISSED`, `RUDE_TO_STAFF`, ...; tags about the partner are emitted by the
+  one who felt them, so a twin can't award itself virtue) and how the turn changed the twin's feeling. That is what the curtain shows
   and what the scores are computed from.
 - **A handshake before the date.** The twins exchange yes/no answers to each other's dealbreakers
   ("Do you smoke?"). Neither side reveals its profile; an incompatible pair never dates.
@@ -132,7 +160,9 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
   That is how a profile-based app would match, and where the Mirror Trap hides.
 - **Twin fit** (0-100): a small, readable rule table over the *twins*: does one side's need meet
   the other's habit? ("+15 Dev needs reassurance; Noor gives it"). It picks the second date.
-- **Chemistry** (0-100): computed turn by turn from the tags and feelings in the private JSON.
+- **Chemistry** (0-100): the chart is computed turn by turn from the tags and feelings in the
+  private JSON. The final score blends that (60%) with transcript metrics: responsiveness (15%),
+  disclosure reciprocity (10%), repair after the two friction events (10%) and style matching (5%).
 - **Clash type**: deterministic rules: *Emergent Dealbreaker*, *Chameleon* (agrees with
   everything, no real signal), *Mirror Trap*, *Pacing Mismatch*.
 - **Votes and the summary** are the only LLM parts. Each twin votes from its own side of the date,
@@ -178,17 +208,23 @@ app/
   matcher.py       paper score, twin fit, picks       evaluator.py  chemistry, clash, votes
   companion.py     onboarding, traits, disputes       llm.py        live / record / replay
   models.py        shared schemas                     cli.py        run a date in the terminal
+  metrics.py       transcript metrics (LSM, follow-ups, reciprocity, repair)
 data/personas.json        the cast (2 demo humans, 6 matches)
 data/onboarding/          scripted onboarding chats for the demo humans
 data/recordings/          recorded model replies for replay mode
 static/                   the whole frontend (index.html, app.js, styles.css)
 scripts/record.py         record replays (resumable, per relay branch)
 tests/                    pytest suite, offline
+docs/research.md          the relationship science behind the design, with citations
+docs/full-app-plan.md     what it would take to turn the demo into a product
 ```
 
 ## Future work
 
-A real user pool and live onboarding for everyone; Postgres and a durable workflow engine for
+The full plan is in [`docs/full-app-plan.md`](docs/full-app-plan.md). The most important open
+question is whether twin chemistry predicts *human* chemistry; the plan tests it by introducing
+some users to their paper pick and others to their twin pick, and comparing who wants a second date.
+Beyond that: a real user pool and live onboarding for everyone; Postgres and a durable workflow engine for
 dates that pause for days; a probe router so humans are not asked too often; prompt caching and
 batching to cut cost; stopping a date early when it is clearly over.
 

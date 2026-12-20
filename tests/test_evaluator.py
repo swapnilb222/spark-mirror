@@ -221,6 +221,16 @@ def test_evaluate_mutual_yes_unlocks_the_intro(cast):
     assert set(verdict.metrics) >= {"lsm", "followup_rate", "reciprocity", "repair", "balance"}
 
 
+def test_emergent_dealbreaker_blocks_the_intro_even_on_a_mutual_yes(cast):
+    # Live, Dev's twin stayed polite and voted yes after Zara snapped at the waiter. Rudeness to
+    # staff is Dev's own dealbreaker, so his human's hard no wins over his twin's politeness.
+    turns = date("dev", "zara", [out(["SHARED_LAUGH"], 0.6), out(["RUDE_TO_STAFF"], 0.2)] * 4)
+    llm = ScriptedLLM({**yes_votes("dz", "dev", "zara"), "dz/verdict": "Fun, until the waiter."})
+    verdict = run(evaluate(cast["dev"], cast["zara"], turns, llm, "dz"))
+    assert all(v.yes for v in verdict.votes)
+    assert verdict.clash_type == "EMERGENT_DEALBREAKER" and not verdict.intro_unlocked
+
+
 def test_evaluate_falls_back_when_every_llm_call_fails(cast):
     good = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
     verdict = run(evaluate(cast["maya"], cast["pranav"], good, ScriptedLLM(), "x"))

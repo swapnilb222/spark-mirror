@@ -321,8 +321,11 @@ async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_pre
     paper = paper_score(a, b)
     chemistry, metrics, parts = score_date(turns)
     votes = [await cast_vote(p, turns, llm, call_prefix, chemistry) for p in (a, b)]
-    intro = all(v.yes for v in votes)
-    clash = classify_clash(a, b, turns, chemistry, mutual_yes=intro)
+    mutual_yes = all(v.yes for v in votes)
+    clash = classify_clash(a, b, turns, chemistry, mutual_yes=mutual_yes)
+    # Dealbreakers are user-owned guardrails (research §3f: dealbreaker-level overrides): when one
+    # shows up in behaviour, a twin's polite yes can't overrule its human's hard no.
+    intro = mutual_yes and clash != "EMERGENT_DEALBREAKER"
     evidence = pick_evidence(turns, {a.id: a.name, b.id: b.name})
     summary = await narrate(summary_facts(a, b, paper, chemistry, clash, evidence, votes),
                             fallback_summary(a, b, paper, chemistry, clash, intro),
