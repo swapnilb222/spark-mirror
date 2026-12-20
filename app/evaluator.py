@@ -52,11 +52,17 @@ def turn_step(output: TurnOutput) -> float:
 
 
 def running_chemistry(outputs: list[TurnOutput]) -> float:
-    """0..100 after these turns (both twins, in order). Clamped every step, so a line that hit
-    the floor can visibly recover instead of hiding below zero."""
+    """0..100 after these turns (both twins, in order).
+
+    Each step is scaled by the headroom left in its direction: from 50 a step counts in full,
+    from 90 a good turn counts for a fifth. Without this, live dates hit 100 by turn 8 and the
+    chart went flat; now a great date bends towards 100, and one bad moment still shows.
+    """
     chemistry = START_CHEMISTRY
     for output in outputs:
-        chemistry = clamp(chemistry + turn_step(output))
+        step = turn_step(output)
+        headroom = (100.0 - chemistry) if step > 0 else chemistry
+        chemistry = clamp(chemistry + step * headroom / START_CHEMISTRY)
     return round(chemistry, 1)
 
 
@@ -119,14 +125,19 @@ def emergent_dealbreaker(a: Persona, b: Persona, counts: Counter) -> bool:
     return any(counts[tag] and fact in held for tag, fact in TAG_REVEALS_FACT.items())
 
 
-def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float) -> ClashType | None:
-    """Deterministic, first rule wins. Dealbreakers and chameleons count even on a 'nice' date."""
+def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float,
+                   mutual_yes: bool = True) -> ClashType | None:
+    """Deterministic, first rule wins. Dealbreakers and chameleons count even on a 'nice' date.
+
+    A date only counts as having gone well when the chemistry is high AND both twins said yes:
+    live, a Leo date scored 68 while both twins voted no, and it deserved a label.
+    """
     counts = tag_counts(turns)
     if emergent_dealbreaker(a, b, counts):
         return "EMERGENT_DEALBREAKER"
     if chameleon_speakers(turns):
         return "CHAMELEON"
-    if chemistry >= GOOD_DATE:
+    if chemistry >= GOOD_DATE and mutual_yes:
         return None
     trap_signals = sum(counts[tag] for tag in TRAP_TAGS)
     if counts["PACING_CLASH"] >= MIN_PACING_CLASHES and counts["PACING_CLASH"] > trap_signals:
@@ -264,10 +275,10 @@ async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_pre
     """Score a finished date. turns = [{turn, speaker, speech, private: TurnOutput}]."""
     paper = paper_score(a, b)
     chemistry = final_chemistry(turns)
-    clash = classify_clash(a, b, turns, chemistry)
-    evidence = pick_evidence(turns, {a.id: a.name, b.id: b.name})
     votes = [await cast_vote(p, turns, llm, call_prefix, chemistry) for p in (a, b)]
     intro = all(v.yes for v in votes)
+    clash = classify_clash(a, b, turns, chemistry, mutual_yes=intro)
+    evidence = pick_evidence(turns, {a.id: a.name, b.id: b.name})
     summary = await narrate(summary_facts(a, b, paper, chemistry, clash, evidence, votes),
                             fallback_summary(a, b, paper, chemistry, clash, intro),
                             llm, call_prefix)

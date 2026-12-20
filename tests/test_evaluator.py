@@ -71,11 +71,27 @@ def test_one_turn_never_jumps_more_than_max_step():
     assert turn_step(out(["RUDE_TO_STAFF", "DISMISSED"], -1.0)) == -MAX_STEP
 
 
-def test_chemistry_is_clamped_and_can_recover_from_the_floor():
+def test_chemistry_bends_towards_the_bounds_and_can_recover():
     awful = [out(["RUDE_TO_STAFF"], -1.0)] * 10
-    assert running_chemistry(awful) == 0
-    assert running_chemistry(awful + [out(["SHARED_LAUGH"], 0.5)]) == 8
-    assert running_chemistry([out(["REASSURED"], 1.0)] * 10) == 100
+    low = running_chemistry(awful)
+    assert 0 <= low < 5
+    assert running_chemistry(awful + [out(["SHARED_LAUGH"], 0.5)]) > low
+
+    great = [out(["REASSURED"], 1.0)] * 10
+    assert 90 < running_chemistry(great) < 100       # close to the top, never flat at 100
+
+
+def test_a_bad_moment_still_shows_on_a_great_date():
+    great = [out(["REASSURED"], 1.0)] * 8
+    peak = running_chemistry(great)
+    assert peak - running_chemistry(great + [out(["DISMISSED"], -0.6)]) >= 8
+
+
+def test_high_chemistry_with_a_mutual_no_still_gets_a_label(cast):
+    """Live: a Leo date scored 68 but both twins voted no; it must not read as 'no clash'."""
+    turns = date("maya", "leo", [out(["VALUES_CLASH"], -0.2), out(["SHARED_LAUGH"], 0.4)] * 3)
+    assert classify_clash(cast["maya"], cast["leo"], turns, 68, mutual_yes=False) == "MIRROR_TRAP"
+    assert classify_clash(cast["maya"], cast["leo"], turns, 68, mutual_yes=True) is None
 
 
 def test_mirroring_is_neutral_while_the_date_runs():
