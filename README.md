@@ -35,6 +35,35 @@ The app keeps **two profiles** for everyone, on purpose:
 The gap between them is the product. If you fake your paper profile, it gets you matched, and then
 your twin, acting like the real you, shows the truth on the date. **Faking defeats itself.**
 
+### How Spark Mirror is different
+
+**Our goal: fewer, better first dates.** Two people are introduced only after their twins have
+actually got along on a date, and only if both still want to meet once they see each other.
+
+| | Swipe apps | AI matchmakers | Spark Mirror |
+|---|---|---|---|
+| You start with | photos and a bio | a conversation with an AI that gets to know you | a conversation with a companion that builds a *behavioural* twin of you |
+| A match is decided by | swipes on faces, then a ranking algorithm | the AI comparing what it learned about each person | paper filters, then **a simulated date between the two twins** |
+| Looks come in | first | varies | **last**: a photo gate after the date, decided by the humans |
+| Distance | a radius around you | varies | **no radius by default**: one global pool; distance and moving are things *you* decide |
+
+1. **Personality before photos.** Swipe apps lead with faces, so looks decide before anything else
+   can. Here the twins date on who you are; photos appear only after both twins say yes, and the
+   AI never rates a face. That takes looks out of the *first* filter, though it doesn't make
+   anyone free of bias: see "Fairness" in the plan.
+2. **No geographic wall.** The pool is global. Whether distance matters is your call, and the
+   twins talk about it the way people do ("I fly to Auckland in March").
+3. **We test the conversation, not just the profiles.** Matching on profiles, even profiles an AI
+   built from a good interview, is still a first-level match made before two people have
+   interacted. Research says that is exactly where prediction fails: how much one person wants
+   *this particular* partner can't be predicted from traits measured beforehand (Joel, Eastwick &
+   Finkel 2017). Things fall apart in the actual conversation, so Spark Mirror runs one: 18 turns,
+   with friction, with both humans checking in. That is the step we add, and the demo shows it
+   working: Dev's best match on traits (twin fit 95) is turned down on the date, for a reason no
+   profile field asks about.
+4. **Fewer, deliberate intros instead of an endless feed.** A twin goes on a handful of dates a
+   week; success is a second date, not time spent in the app.
+
 ### Grounded in relationship science
 
 The design follows published research, summarised with citations in [`docs/research.md`](docs/research.md):
@@ -46,8 +75,8 @@ The design follows published research, summarised with citations in [`docs/resea
 - **What sparks chemistry.** Feeling understood (perceived responsiveness; Reis & Shaver 1988),
   follow-up questions (Huang et al. 2017), reciprocal self-disclosure that deepens step by step
   (Aron et al. 1997; Sprecher et al. 2013), shared laughter and repair after friction. These are
-  the twins' signal tags, and the date's 12 turns go *arrive → mix-up → open up → rain → go deeper →
-  reflect → goodbye*.
+  the twins' signal tags, and the date's 18 turns run through three scenes: a café (the order goes
+  wrong), a walk in the rain, and somewhere quiet where something personal comes up.
 - **Measured in code, not by an LLM.** Language style matching (Ireland et al. 2011), follow-up
   rate, disclosure reciprocity, turn balance and repair success are computed from the transcript
   and shown in a "Why this score" breakdown.

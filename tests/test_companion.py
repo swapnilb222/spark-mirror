@@ -489,3 +489,13 @@ def test_instant_agreement_shows_as_a_mirroring_gap():
     twin = c.twin_from_traits(c.new_state("u1"))
     twin.traits = [c.Trait(name="agrees instantly", evidence="totally, same", confidence=0.7)]
     assert c.paper_twin_gaps(paper, twin)[0]["acts"] == "agrees instantly"
+
+
+def test_the_answer_about_the_next_few_years_becomes_the_twins_life_plans():
+    """No profile field asks it, so the companion does; the twin carries it in the person's words."""
+    state = c.new_state("u9")
+    step = next(i for i, q in enumerate(c.ARC) if q.key == "next_few_years")
+    state.exchanges = step + 1                 # the companion's last reply asked this question
+    chat(state, "Moving to Lisbon next spring for good, and I want kids by 35.", ScriptedLLM(turn()))
+    assert "Lisbon" in state.life_plans
+    assert "Lisbon" in c.twin_from_traits(state).life_plans

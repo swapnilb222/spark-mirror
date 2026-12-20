@@ -30,6 +30,7 @@ HISTORY_WINDOW = 20           # messages sent to the LLM; older context is alrea
 MIN_EXCHANGES = 4             # below this the twin is a guess, however confident the LLM sounds
 IDEAL_EXCHANGES = 8           # where the exchange part of the accuracy bar is full
 MAX_EXCHANGES = 10            # after this we stop holding the human back
+MAX_LIFE_PLANS = 400
 DEALBREAKER_ASK_AT = 2        # ask on the 3rd companion reply: early enough, not on hello
 TARGET_CONFIDENCE = 3.0       # sum of trait confidences that counts as "a clear picture"
 MAX_TRAITS = 12
@@ -87,6 +88,13 @@ ARC = [
     Question("dealbreakers", "Their dealbreakers, asked directly.", DEALBREAKER_QUESTION,
              "Hard no's. Asked straight: a dealbreaker is a stated choice, not a trait estimate.",
              "research.md 3e: self-report is the right instrument here"),
+    Question("next_few_years", "Where their life is heading: where they'll live, a big move, "
+             "when they want to settle.",
+             "Big-picture one: where do you see yourself living in the next few years? Anything "
+             "big coming up, like a move, a new job, kids?",
+             "Life plans: no profile field asks this, and it's what can make two people who "
+             "click still not work (the twin brings it up on the date).",
+             "Joel, Eastwick & Finkel 2017 (what traits can't predict); product logic"),
     Question("good_news", "Share a bit of your own good news. Ask nothing; just leave room.",
              "Unrelated, but I finally finished a thing I'd been putting off for weeks. "
              "Feels amazing.",
@@ -142,6 +150,7 @@ class CompanionState(BaseModel):
     history: list[dict] = []                 # [{"role": "assistant"|"user", "content": str}]
     traits: list[Trait] = []
     dealbreakers: list[str] = []             # human-owned labels, e.g. "Smoking"
+    life_plans: str = ""                     # their answer about the next few years, verbatim
     exchanges: int = 0                       # human messages that reached the companion
     dealbreakers_asked_at: int | None = None  # exchange index of the direct question
     retest_queue: list[str] = []             # disputed traits waiting for a natural re-test
@@ -535,6 +544,10 @@ async def companion_reply(state: CompanionState, user_text: str, llm: LLM) -> Co
 
     probing = state.retest_asking
     state.history.append({"role": "user", "content": text})
+    answered = _arc_step(state, -1)
+    if answered and answered.key == "next_few_years":
+        # Kept in their own words: the twin says it on the date as the person would.
+        state.life_plans = text[:MAX_LIFE_PLANS]
     notes = _directives(state)
     turn = await _ask_llm(state, llm, notes)
 
@@ -604,6 +617,7 @@ def twin_from_traits(state: CompanionState) -> Twin:
         stress_response=_trait_matching(active, _STRESS_HINTS) or "not shown yet",
         voice_anchors=_voice_anchors(state),
         private_goals=goals or ["find someone who fits how I actually am"],
+        life_plans=state.life_plans,
     )
 
 

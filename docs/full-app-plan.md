@@ -34,6 +34,12 @@ adds information the traits can't, and both humans feed it through checkpoints (
    dealbreakers are user-owned. This keeps people from faking their twin.
 4. **Every number has evidence.** Chemistry scores come with the quotes that produced them.
 5. **One introduction worth making beats many matches.** Curated intros, one at a time.
+6. **Personality before photos.** Matching and the twins never see a face. Photos appear only at
+   the gate after the date, and only people judge them.
+7. **No geographic wall.** One global pool. Distance, moving and long distance are the user's own
+   preferences, not a radius the app imposes; the twins talk about them like people do.
+8. **Test the interaction, not just the profiles.** Profile-level matching, even from a good AI
+   interview, is decided before two people interact. The rehearsal is the step that tests it.
 
 ## 3. User journey (full app)
 1. **Sign up, verify, consent.** Phone or email code, or Sign in with Apple/Google; age 18+; photos
@@ -43,8 +49,10 @@ adds information the traits can't, and both humans feed it through checkpoints (
    question arc (research §3e): past behaviour over self-description, two behavioural probes,
    dealbreakers asked directly. Optional voice later. Accuracy bar fills; the twin card shows each
    trait with its quote and confidence.
-3. **Hard filters.** Orientation (mutual), age range, relationship goal, distance band (the demo is
-   global; a real product needs a distance setting), dealbreaker handshake.
+3. **Hard filters.** Orientation (mutual), age range, relationship goal, dealbreaker handshake.
+   **No distance filter by default:** the pool is global. A user may set their own radius, or say
+   "open to moving" or "long distance is fine", as a preference or a dealbreaker. The companion
+   asks where their life is heading, and the twin brings it up on the date.
 4. **Overnight rehearsals.** For each user, the twin goes on simulated dates with a shortlist of
    candidates (§5). Candidates appear only as aliases ("Match A"). The user answers up to four
    checkpoints per date (§7).
@@ -85,11 +93,11 @@ Simulating every pair is impossible (N² dates × ~15 LLM calls). The funnel:
 
 | Stage | Method | Cost |
 |---|---|---|
-| Hard filters | SQL: mutual orientation, age, goal, distance | ~0 |
+| Hard filters | SQL: mutual orientation, age, goal; distance only if the user set one | ~0 |
 | Handshake | Structured yes/no dealbreaker check (as in the demo) | ~0 |
 | Shortlist | Twin-fit rules + embedding similarity of *behavioural* traits (not paper), plus exploration (research §3d: similarity predicts little, so keep some diversity) | cheap |
 | Rehearsal | Full 18-turn, three-scene simulated date, top ~5 candidates per user per week | ~21 calls each |
-| Introduction | Mutual twin yes + chemistry threshold; one intro at a time | — |
+| Introduction | Mutual twin yes, no human "no" at the last check-in, then a mutual yes at the photo gate; one intro at a time | — |
 
 Rough cost (an assumption to check against real prices): a rehearsal is ~35k tokens, so at
 small-open-model prices of roughly $0.10–0.50 per 1M tokens it costs about a cent or less. Five a
@@ -231,9 +239,9 @@ in §6.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | 0. Demo (now) | Replay demo, live mode, research-grounded engine | Hackathon submission |
-| 1. Closed alpha (8 weeks) | 50–100 users, one city; real onboarding; weekly rehearsals; manual intro review | Twin fidelity ≥ 70% "yes, that's me"; no guardrail leaks |
+| 1. Closed alpha (8 weeks) | 50–100 users, one language, a few overlapping time zones, any city; real onboarding; weekly rehearsals; manual intro review | Twin fidelity ≥ 70% "yes, that's me"; no guardrail leaks |
 | 2. Beta (3 months) | Paper-vs-twin experiment; feedback loop; Postgres + queue; mobile web | Twin picks beat paper picks on mutual "see again" |
-| 3. Launch (city by city) | Voice onboarding option; learned weights; freemium (e.g. 5 rehearsals/week free) | Retention and intro-acceptance targets met |
+| 3. Launch (language by language) | Voice onboarding option; learned weights; freemium (e.g. 5 rehearsals/week free) | Retention and intro-acceptance targets met |
 
 ## 11. Risks
 | Risk | Mitigation |
@@ -243,3 +251,51 @@ in §6.
 | LLM agreeableness flattens every date into "nice" | Persona stability rules, chameleon detection, friction events, behavioural probes in onboarding |
 | Cost spikes | Batch overnight, small models for turns, cap rehearsals per user |
 | Bias in the research base | Fairness checks per group; don't claim universality |
+| Bias in the twins themselves | LLMs carry stereotypes about names, places and groups. Counterfactual audits (§12): rerun a sample of rehearsals with names and cities swapped and alert if votes or scores move |
+| A global pool, but people meet in person | Distance and moving are user-owned preferences; life plans come up on the date; a video first meeting is offered before travel |
+
+## 12. Values check: does the architecture serve the goal?
+The goal is fewer, better first dates: introduce two people only after their twins got along on a
+date, and only if both still want to meet once they see each other. Each value has to show up in
+the architecture, or it is only a slogan.
+
+| Value | Where it lives in the architecture | Status |
+|---|---|---|
+| Personality before photos | Matching service and twin prompts never receive photos or face data; the media service serves a photo only to the gate, and only after a mutual twin yes | Demo: done (photo gate, owner-only photos) |
+| Humans judge faces, not the AI | No face-scoring model anywhere; the gate is a yes/no by each person | Demo: done |
+| No geographic wall | Global candidate pool; the index is partitioned by language and time zone, not by city; distance is a field on the user's own preferences | Demo: global pool. Plan: fixed here (was a distance filter and a city-by-city launch) |
+| Test the interaction | The rehearsal workflow is the core service; the funnel exists to choose who gets one | Demo: done (18 turns, check-ins, proof case) |
+| Life plans surface on the date | The companion asks about the next few years; `Twin.life_plans` goes to the twin and the vote, never to the matcher | Demo: done |
+| Humans stay in control | Four check-ins, a "no" that always wins, a timeout that never says yes, dispute-don't-edit | Demo: done |
+| Nobody identified before a mutual yes | Aliases and masking on every event; reveal only after the gate | Demo: done |
+| Fewer, deliberate intros | Rehearsals capped per user per week; success metric is a second date, not time in app | Plan |
+| Fairness | Counterfactual audits (swap names/cities, rerun, compare votes); per-group outcome dashboards; twins get no demographic data beyond what the person says | Plan |
+
+## 13. Scaling: capacity and cost
+**Today (demo):** one FastAPI process with SQLite, live dates and rate limits in memory, so it can't
+run as two copies. The real ceiling is the free LLM tier: about 100 calls a day per model, so
+about 4 dates per model per day.
+
+**Why it scales anyway:** the funnel caps rehearsals per user, so cost grows with users, not with
+users squared; and rehearsals are batch work that runs overnight, so it can use batch pricing and
+cheap off-peak capacity. A global pool also helps: a city never runs out of candidates.
+
+**Back-of-envelope at 1 million users, up to 5 rehearsals each per week** (assumptions, to check
+against real prices):
+- 1M × 5 ÷ 2 people per date ≈ 2.5M rehearsals a week ≈ 360k a day ≈ 4 a second.
+- × ~21 calls ≈ 90 LLM calls a second on average, a few hundred at peak.
+- ~70k input and ~5k output tokens per rehearsal ≈ 25B input and 2B output tokens a day, most of
+  the input a repeated persona prompt that caching makes cheap.
+- At $0.10–0.40 per million tokens for small models: roughly $2–5k a day, about $1 per user per
+  year; less with batch pricing or self-hosting. A frontier model on every turn costs ~10× more,
+  which is why turns use a small model and only votes and summaries use a strong one.
+
+| Stage | Users | What changes |
+|---|---|---|
+| Alpha | 100s | One app server, Postgres, Redis, object storage, a workflow engine for rehearsals, a paid LLM API |
+| Beta | 10k–100k | Native apps with push check-ins, read replicas, autoscaling rehearsal workers, LLM gateway with batching |
+| Growth | ~1M | Split services, an event bus, a candidate index partitioned by language/time zone, self-hosted small model |
+| Large | 10M+ | Postgres sharded by user, multi-region, models fine-tuned on our own rehearsals |
+
+The hard limits are not servers: enough people per language pool, LLM cost and rate limits, trust
+and safety staffing, and the core bet in §6.
