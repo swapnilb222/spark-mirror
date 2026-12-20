@@ -21,9 +21,9 @@ from app.handshake import run_handshake
 from app.llm import LLM, LLMError
 from app.models import DateEvent, DirectorEvent, Persona, TurnOutput, Verdict
 from app.prompts import (
-    DATE_TURNS, DIRECTOR_SCRIPT, RELAY_EVENT, RELAYS, Relay, chip_for_answer, chip_for_persona,
-    director_event, follow_up, opening_scene, partner_utterance, relay_guidance, scene, turn_note,
-    twin_system_prompt,
+    DATE_TURNS, DIRECTOR_SCRIPT, EXCHANGE_TAGS, RECEIVER_TAGS, RELAY_EVENT, RELAYS, Relay,
+    chip_for_answer, chip_for_persona, director_event, follow_up, opening_scene, partner_utterance,
+    relay_guidance, scene, stage_hint, turn_note, twin_system_prompt,
 )
 
 log = logging.getLogger(__name__)
@@ -60,11 +60,18 @@ class TwinSeat:
     def hear(self, text: str) -> None:
         self.inbox.append(text)
 
-    def next_messages(self) -> list[dict]:
-        """Flush everything heard since the last turn into one user message."""
+    def next_messages(self, hint: str | None = None) -> list[dict]:
+        """Flush everything heard since the last turn into one user message.
+
+        `hint` rides along on this call only and is not kept in history: the stage hint matters
+        for the current turn, and keeping all six would grow every later prompt (Groq free tier
+        allows 8000 tokens a minute)."""
         self.messages.append({"role": "user", "content": "\n".join(self.inbox)})
         self.inbox.clear()
-        return list(self.messages)
+        sent = list(self.messages)
+        if hint:
+            sent[-1] = {"role": "user", "content": f"{sent[-1]['content']}\n{hint}"}
+        return sent
 
     def remember(self, output: TurnOutput) -> None:
         self.messages.append({"role": "assistant", "content": output.model_dump_json()})
@@ -176,7 +183,8 @@ class DateRun:
             seat.hear(beat)
         seat.hear(turn_note(turn))
         raw = await self.llm.complete_json(call_id=self.call_id(turn, speaker), system=seat.system,
-                                           messages=seat.next_messages(), schema=TurnOutput)
+                                           messages=seat.next_messages(stage_hint(turn)),
+                                           schema=TurnOutput)
 
         speech, hits = check_speech(speaker, raw)
         output = raw.model_copy(update={"speech": speech or "...",
@@ -194,17 +202,32 @@ class DateRun:
                                  "private": output.model_dump(), "chemistry": chemistry})
 
     def plausible_tags(self, output: TurnOutput, partner: Persona, turn: int) -> list:
-        """RUDE_TO_STAFF is something a twin notices in its *partner*. Live, a twin tagged it on
-        its own polite request before the partner had even reacted to the waiter, and the verdict
-        then quoted that politeness as "rudeness to staff". Keep the tag only once the partner
-        has spoken since the last friction event."""
-        if "RUDE_TO_STAFF" not in output.signal_tags:
-            return output.signal_tags
-        last_event = max((t for t in DIRECTOR_SCRIPT if t <= turn), default=0)
-        partner_reacted = any(t["speaker"] == partner.id and t["turn"] >= last_event
-                              for t in self.turns)
-        return output.signal_tags if partner_reacted and last_event else \
-            [tag for tag in output.signal_tags if tag != "RUDE_TO_STAFF"]
+        """Drop tags the twin could not honestly emit yet (docs/research.md §3b emitter rule).
+
+        Models tag their *own* speech: on an opening line they award themselves FELT_UNDERSTOOD
+        or FOLLOW_UP_QUESTION. Code can't read intent, but it can check that the thing a tag
+        describes has happened:
+        - receiver and exchange tags need the partner to have said something;
+        - FOLLOW_UP_QUESTION needs the partner's last line to contain a question;
+        - RUDE_TO_STAFF needs the partner to have spoken since the last friction event. Live, a
+          twin tagged it on its own polite request before the partner had even reacted to the
+          waiter, and the verdict then quoted that politeness as "rudeness to staff".
+        """
+        partner_lines = [t["speech"] for t in self.turns if t["speaker"] == partner.id]
+        return [tag for tag in output.signal_tags
+                if self._tag_is_plausible(tag, partner, turn, partner_lines)]
+
+    def _tag_is_plausible(self, tag: str, partner: Persona, turn: int,
+                          partner_lines: list[str]) -> bool:
+        if tag in RECEIVER_TAGS | EXCHANGE_TAGS and not partner_lines:
+            return False
+        if tag == "FOLLOW_UP_QUESTION":
+            return "?" in partner_lines[-1]
+        if tag == "RUDE_TO_STAFF":
+            last_event = max((t for t in DIRECTOR_SCRIPT if t <= turn), default=0)
+            return bool(last_event) and any(t["speaker"] == partner.id and t["turn"] >= last_event
+                                            for t in self.turns)
+        return True
 
     async def finish(self) -> Verdict:
         verdict = await _evaluator().evaluate(self.a, self.b, self.turns, self.llm,

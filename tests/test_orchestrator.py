@@ -296,3 +296,74 @@ def test_rude_to_staff_needs_the_partner_to_have_reacted_to_the_waiter(evaluator
     assert tags[3] == []                          # Dev speaks first after the mix-up: Zara hasn't reacted
     assert tags[4] == ["RUDE_TO_STAFF"]           # Dev reacted at turn 3, so Zara may notice
     assert tags[5] == ["RUDE_TO_STAFF"]           # ...and Dev may notice Zara's turn 4
+
+
+class EverythingTaggingLLM(FakeLLM):
+    """Tags every receiver and self tag on every turn, as a model praising its own line might."""
+
+    TAGS = ["FELT_UNDERSTOOD", "FOLLOW_UP_QUESTION", "SHARED_LAUGH", "DISCLOSED"]
+
+    async def complete_json(self, *, call_id, system, messages, schema, **kwargs):
+        out = await super().complete_json(call_id=call_id, system=system, messages=messages,
+                                          schema=schema)
+        return out.model_copy(update={"signal_tags": self.TAGS})
+
+
+def test_receiver_tags_need_the_partner_to_have_spoken(evaluator):
+    """§3b emitter rule: FELT_UNDERSTOOD on the opening line can only describe the twin itself."""
+    _, events = date("maya", "pranav", EverythingTaggingLLM())
+    tags = {e.payload["turn"]: e.payload["private"]["signal_tags"]
+            for e in events if e.type == "turn"}
+    assert tags[1] == ["DISCLOSED"]                       # about yourself: always allowed
+    assert tags[2] == ["FELT_UNDERSTOOD", "SHARED_LAUGH", "DISCLOSED"]
+
+
+def test_follow_up_question_needs_a_question_from_the_partner(evaluator):
+    def speech(call_id):
+        return "How did that start?" if call_id.endswith("turn-01/maya") else "Fair enough."
+    _, events = date("maya", "pranav", EverythingTaggingLLM(speech))
+    tags = {e.payload["turn"]: e.payload["private"]["signal_tags"]
+            for e in events if e.type == "turn"}
+    assert "FOLLOW_UP_QUESTION" in tags[2]                # Maya asked Pranav something
+    assert "FOLLOW_UP_QUESTION" not in tags[3]            # Pranav's reply asked nothing
+
+
+# ---------------------------------------------------------------- stages (docs/research.md §3a)
+
+def test_each_twin_gets_the_stage_hint_for_its_own_turn_only(evaluator):
+    llm = FakeLLM()
+    date("maya", "leo", llm)
+    hints = {c["call_id"].split("/turn-")[1]: c["messages"][-1]["content"] for c in llm.calls}
+    assert "<date_stage>Arrive:" in hints["01/maya"]
+    assert "<date_stage>The mix-up:" in hints["04/leo"]
+    assert "<date_stage>The rain:" in hints["06/leo"]
+    assert "<date_stage>Go deeper:" in hints["08/leo"]
+    assert "<date_stage>Goodbye:" in hints["12/leo"]
+    assert hints["05/maya"].count("<date_stage>") == 1
+
+
+def test_stage_hints_are_not_kept_in_history(evaluator):
+    """Only the current turn's hint is sent, so later prompts don't grow with old hints."""
+    llm = FakeLLM()
+    date("maya", "leo", llm)
+    last = llm.calls[-1]["messages"]
+    assert all("<date_stage>" not in m["content"] for m in last[:-1])
+    assert last[0]["content"].endswith("(Turn 2 of 12.)")    # Leo's first turn: marker only
+
+
+def test_full_call_id_sequence_is_unchanged(evaluator):
+    """Recordings are keyed by these ids; the research pass must not move them."""
+    llm = FakeLLM()
+    date("maya", "leo", llm, answering("Ask them to fix it, politely"))
+    expected = ["maya-leo/turn-01/maya", "maya-leo/turn-02/leo"] + [
+        f"maya-leo/b0/turn-{t:02d}/{'maya' if t % 2 else 'leo'}" for t in range(3, 13)]
+    assert [c["call_id"] for c in llm.calls] == expected
+    assert evaluator.prefixes == ["maya-leo/b0"]
+
+
+def test_relay_still_pauses_at_the_mix_up_with_the_same_chips(evaluator):
+    _, events = date("dev", "noor", FakeLLM(), answering("", "timeout"))
+    pause = next(e for e in events if e.type == "pause")
+    assert pause.payload["turn"] == 3
+    assert pause.payload["chips"] == list(RELAYS["cafe_mixup"].chips)
+    assert next(e for e in events if e.type == "resume").payload["chip"] == 2   # Dev lets it go
