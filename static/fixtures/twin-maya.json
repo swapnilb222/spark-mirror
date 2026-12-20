@@ -1,0 +1,74 @@
+{
+  "paper": {
+    "headline": "Easygoing, spontaneous, go with the flow",
+    "self_traits": [
+      "spontaneous",
+      "easygoing",
+      "adventurous",
+      "funny"
+    ],
+    "values": [
+      "honesty",
+      "growth",
+      "independence"
+    ],
+    "interests": [
+      "travel",
+      "design",
+      "live music",
+      "cooking"
+    ]
+  },
+  "twin": {
+    "traits": [
+      {
+        "name": "planner",
+        "evidence": "I already booked the 7:15 table, just in case.",
+        "confidence": 0.9,
+        "status": "active"
+      },
+      {
+        "name": "controlling under stress",
+        "evidence": "If it's going wrong I'd rather just fix it myself.",
+        "confidence": 0.75,
+        "status": "active"
+      },
+      {
+        "name": "dry humor",
+        "evidence": "Spontaneity is great when it's scheduled.",
+        "confidence": 0.8,
+        "status": "active"
+      }
+    ],
+    "pacing": "fast, short replies",
+    "humor": "dry, deadpan",
+    "conflict_style": "takes control, gets terse",
+    "stress_response": "needs a plan; dismissiveness of problems annoys her",
+    "voice_anchors": [
+      "Spontaneity is great when it's scheduled.",
+      "Okay but what's the backup plan?"
+    ],
+    "private_goals": [
+      "find someone who takes problems seriously",
+      "not be the only adult in the room"
+    ]
+  },
+  "gaps": [
+    {
+      "says": "easygoing",
+      "acts": "planner",
+      "evidence": "I already booked the 7:15 table, just in case.",
+      "why": "Claims to go with the flow, but plans ahead."
+    },
+    {
+      "says": "go with the flow",
+      "acts": "controlling under stress",
+      "evidence": "If it's going wrong I'd rather just fix it myself.",
+      "why": "Claims to be relaxed, but takes over when things go wrong."
+    }
+  ],
+  "dealbreakers": [
+    "Smoking",
+    "Not wanting anything long-term"
+  ]
+}

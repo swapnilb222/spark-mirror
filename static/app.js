@@ -1,0 +1,992 @@
+/*
+ * Blind Mirror frontend: one Alpine component drives the whole demo path
+ * (landing → onboarding → twin card → matches → two dates + curtain → verdicts → final).
+ *
+ * Layout of this file:
+ *   1. Constants (labels, pacing, colours)
+ *   2. Event normalisation (one shape for every SSE event, whatever the wire format)
+ *   3. API adapters: real HTTP/SSE, or fixtures (?fixture=1). Everything else is identical.
+ *   4. EventPacer: buffers stream events and releases them at the chosen playback speed
+ *   5. Chemistry chart (Chart.js)
+ *   6. The Alpine component
+ */
+'use strict';
+
+// ---------------------------------------------------------------- 1. constants
+
+const FIXTURE_MODE = new URLSearchParams(window.location.search).get('fixture') === '1';
+const TOTAL_TURNS = 12;
+const MAX_RELAY_TEXT = 280;
+
+/** Speed multipliers. "skip" releases everything already buffered at once. */
+const SPEEDS = { '1x': 1, '2x': 2, skip: Infinity };
+
+const ONBOARDING_EVENTS = ['message', 'trait', 'dealbreaker', 'accuracy', 'done', 'error'];
+const DATE_EVENTS = ['status', 'handshake', 'director', 'turn', 'guardrail', 'pause', 'resume',
+  'vote', 'verdict', 'error'];
+
+const CLASH_LABELS = {
+  MIRROR_TRAP: 'Mirror Trap',
+  PACING_MISMATCH: 'Pacing Mismatch',
+  EMERGENT_DEALBREAKER: 'Emergent Dealbreaker',
+  CHAMELEON: 'Chameleon Detected',
+};
+const CLASH_EXPLAINERS = {
+  MIRROR_TRAP: 'Both profiles said the same thing. Only one of them meant it.',
+  PACING_MISMATCH: 'One twin sprints, the other strolls.',
+  EMERGENT_DEALBREAKER: 'The profile passed the dealbreaker check. The behaviour did not.',
+  CHAMELEON: 'Pleasant on the surface, but no real signal underneath.',
+};
+const GUARDRAIL_LABELS = {
+  personal_info: 'personal info',
+  no_commitments: 'real-world commitment',
+  dealbreaker: 'dealbreaker',
+};
+const DIRECTOR_ICONS = { cafe_mixup: '☕', rainstorm: '🌧' };
+const PICK_LABELS = { paper: "Paper's pick", twin: "Twin's pick" };
+
+// Signal tags coloured by what they mean for the date. MIRRORING is deliberately neither:
+// it *feels* positive in the moment but is the Chameleon signal, so it gets its own colour.
+const POSITIVE_TAGS = new Set(['SHARED_LAUGH', 'CURIOUS_QUESTION', 'REASSURED', 'PLAN_OFFERED', 'VALUES_ALIGN']);
+const NEGATIVE_TAGS = new Set(['BOUNDARY_HIT', 'DISMISSED', 'PACING_CLASH', 'VALUES_CLASH', 'ANXIETY_SPIKE',
+  'RUDE_TO_STAFF']);
+
+// One colour per date lane, used for the lane header dot and its chart line so identity matches.
+// Categorical slots 1 (blue) and 2 (orange) of the dark-surface palette: a CVD-safe adjacent pair.
+const LANE_COLORS = ['#338ced', '#e76624'];
+
+// Base delays in ms at 1× speed. Replay streams arrive almost instantly; these give them a
+// human rhythm so a judge can actually read along.
+const DATE_EVENT_DELAYS = {
+  status: 0, handshake: 900, director: 1300, guardrail: 900, pause: 600, resume: 500,
+  vote: 900, verdict: 1200, error: 0,
+};
+const ONBOARDING_EVENT_DELAYS = { trait: 550, dealbreaker: 450, accuracy: 150, done: 300, error: 0 };
+
+function dateEventDelay(event) {
+  if (event.type === 'turn') return 1100 + Math.min(textLength(event.payload.speech) * 9, 1400);
+  return DATE_EVENT_DELAYS[event.type] ?? 600;
+}
+
+/** Companion messages wait as if being typed; the human's lines appear a bit faster. */
+function onboardingEventDelay(event) {
+  if (event.type !== 'message') return ONBOARDING_EVENT_DELAYS[event.type] ?? 300;
+  const { role, text } = normalizeChatMessage(event.payload);
+  return role === 'companion'
+    ? 350 + Math.min(textLength(text) * 8, 1100)
+    : 300 + Math.min(textLength(text) * 5, 700);
+}
+
+function textLength(text) {
+  return typeof text === 'string' ? text.length : 0;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------- 2. event normalisation
+
+/**
+ * Turn any incoming event into `{type, date_id, payload}`.
+ * Accepts the three shapes a server might reasonably send:
+ *   - `{type, date_id?, payload}`           (DateEvent, or an onboarding event wrapped the same way)
+ *   - `{type, ...fields}`                   (flat object with a type field)
+ *   - `{...fields}` on a named SSE event    (the SSE event name is the type)
+ */
+function normalizeEvent(eventName, data) {
+  if (data && typeof data.type === 'string') {
+    const payload = 'payload' in data ? data.payload : data;
+    return { type: data.type, date_id: data.date_id ?? null, payload: payload ?? {} };
+  }
+  return { type: eventName, date_id: null, payload: data ?? {} };
+}
+
+function parseEventData(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { type: 'error', payload: { message: 'The server sent an event we could not read.' } };
+  }
+}
+
+/** Onboarding message payloads: tolerate `from|role|speaker` and `text|content`, map LLM role names. */
+function normalizeChatMessage(payload) {
+  const role = payload.from ?? payload.role ?? payload.speaker ?? 'companion';
+  const isHuman = ['human', 'user'].includes(role);
+  return { role: isHuman ? 'human' : 'companion', text: payload.text ?? payload.content ?? '' };
+}
+
+/** Accuracy may arrive as 0..1 or 0..100, bare or as `{value}` / `{accuracy}`. Always return 0..100. */
+function normalizeAccuracy(payload) {
+  const raw = typeof payload === 'number' ? payload : (payload.value ?? payload.accuracy ?? 0);
+  const percent = raw <= 1 ? raw * 100 : raw;
+  return Math.max(0, Math.min(100, Math.round(percent)));
+}
+
+// ---------------------------------------------------------------- 3. API adapters
+
+/** Every adapter offers the same three calls, so the component never knows which one it has. */
+function createApi() {
+  return FIXTURE_MODE ? createFixtureApi() : createHttpApi();
+}
+
+async function readJsonResponse(response, path) {
+  if (response.ok) return response.json();
+  let detail = '';
+  try {
+    detail = (await response.json()).detail ?? '';
+  } catch {
+    // Body was not JSON; the status code alone will have to do.
+  }
+  throw new Error(`Request to ${path} failed (${response.status})${detail ? `: ${detail}` : ''}`);
+}
+
+async function fetchJson(path, options) {
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new Error("Can't reach the Blind Mirror server. Is it running?");
+  }
+  return readJsonResponse(response, path);
+}
+
+function createHttpApi() {
+  return {
+    getJson: path => fetchJson(path),
+
+    postJson: (path, body) => fetchJson(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+
+    /**
+     * Open an SSE stream. `onEvent` gets normalised events; `onConnectionLost` fires once if the
+     * connection drops. We close on any connection error because EventSource would otherwise
+     * reconnect and replay the whole stream from the start, duplicating every event.
+     */
+    openStream(path, eventNames, onEvent, onConnectionLost) {
+      const source = new EventSource(path);
+      const listen = name => message => {
+        const isConnectionError = name === 'error' && !message.data;
+        if (isConnectionError) {
+          source.close();
+          onConnectionLost();
+          return;
+        }
+        onEvent(normalizeEvent(name, parseEventData(message.data)));
+      };
+      // "message" also catches events the server sends without an `event:` name.
+      for (const name of new Set(['message', ...eventNames])) source.addEventListener(name, listen(name));
+      return { close: () => source.close() };
+    },
+  };
+}
+
+// Which fixture file answers which API path (only Maya has persona-specific fixtures).
+const FIXTURE_ROUTES = [
+  [/^\/api\/health$/, () => 'health.json'],
+  [/^\/api\/demo-humans$/, () => 'demo-humans.json'],
+  [/^\/api\/onboarding\/([\w-]+)\/stream$/, id => `onboarding-${id}.json`],
+  [/^\/api\/twin\/([\w-]+)$/, id => `twin-${id}.json`],
+  [/^\/api\/matches\/([\w-]+)$/, id => `matches-${id}.json`],
+  [/^\/api\/dates\/stream/, () => 'dates-stream.json'],
+  [/^\/api\/dates\/for\/([\w-]+)$/, id => `dates-${id}.json`],   // fixture-only key, see postJson
+];
+
+// How fast the fake server "sends". Real replay also sends fast; the EventPacer does the pacing.
+const FIXTURE_SEND_GAP_MS = 25;
+
+/**
+ * Fixture mode: a tiny fake backend that reads static/fixtures/*.json. It also mimics the one
+ * piece of server behaviour the UI depends on: after a `pause`, that date's events stop until
+ * the relay answer is posted (the UI posts `{timeout: true}` itself when its countdown ends),
+ * then a `resume` event is sent.
+ */
+function createFixtureApi() {
+  const relayWaiters = new Map(); // date_id → function(relayBody) that resumes that date
+
+  async function loadFixture(path) {
+    const route = FIXTURE_ROUTES.find(([pattern]) => pattern.test(path));
+    if (!route) throw new Error(`Fixture mode has no data for ${path}.`);
+    const [pattern, fileFor] = route;
+    const file = fileFor(...path.match(pattern).slice(1));
+    const response = await fetch(`fixtures/${file}`);
+    if (!response.ok) throw new Error(`Fixture mode has no recorded data for this step (missing fixtures/${file}). Try Maya.`);
+    return response.json();
+  }
+
+  function waitForRelay(dateId) {
+    return new Promise(resolve => {
+      relayWaiters.set(dateId, ({ answer, timeout }) => {
+        relayWaiters.delete(dateId);
+        resolve(timeout
+          ? { answer: 'No answer, so the twin used the stored persona.', source: 'timeout' }
+          : { answer, source: 'human' });
+      });
+    });
+  }
+
+  /** Play one date's events in order, holding at each pause like the real orchestrator does. */
+  async function playDate(events, emit) {
+    for (const event of events) {
+      await sleep(FIXTURE_SEND_GAP_MS);
+      emit(event);
+      if (event.type !== 'pause') continue;
+      const { answer, source } = await waitForRelay(event.date_id);
+      const chip = (event.payload.chips ?? []).includes(answer) ? answer : null; // which recorded branch
+      emit({ type: 'resume', date_id: event.date_id, payload: { turn: event.payload.turn, answer, source, chip } });
+    }
+  }
+
+  /** Dates run concurrently: split the recorded stream per date and play each independently. */
+  function playDates(events, emit) {
+    const byDate = new Map();
+    for (const event of events) {
+      if (!byDate.has(event.date_id)) byDate.set(event.date_id, []);
+      byDate.get(event.date_id).push(event);
+    }
+    return Promise.all([...byDate.values()].map(dateEvents => playDate(dateEvents, emit)));
+  }
+
+  async function playSequence(events, emit) {
+    for (const event of events) {
+      await sleep(FIXTURE_SEND_GAP_MS);
+      emit(event);
+    }
+  }
+
+  return {
+    getJson: loadFixture,
+
+    async postJson(path, body) {
+      const relay = path.match(/^\/api\/relay\/([\w-]+)\/answer$/);
+      if (relay) {
+        relayWaiters.get(relay[1])?.(body);
+        return { ok: true };
+      }
+      if (/^\/api\/twin\/[\w-]+\/dispute$/.test(path)) return { trait: { name: body.trait, status: 'disputed' } };
+      // Recorded dates exist per demo human, so key the fixture by the persona in the body.
+      if (path === '/api/dates') return loadFixture(`/api/dates/for/${body.persona_id}`);
+      return loadFixture(path);
+    },
+
+    openStream(path, _eventNames, onEvent) {
+      let closed = false;
+      const emit = event => {
+        if (!closed) onEvent(normalizeEvent(event.type, event));
+      };
+      const play = path.startsWith('/api/dates/stream') ? playDates : playSequence;
+      loadFixture(path)
+        .then(events => play(events, emit))
+        .catch(error => emit({ type: 'error', payload: { message: error.message } }));
+      return { close: () => { closed = true; } };
+    },
+  };
+}
+
+// ---------------------------------------------------------------- 4. pacing
+
+/**
+ * Buffers events and releases them one at a time with a per-event delay divided by the
+ * current speed. One pacer per stream lane, so a paused date never holds up the other one.
+ */
+class EventPacer {
+  /**
+   * @param {(event) => void} deliver      called when an event is released
+   * @param {(event) => number} delayFor   base delay (ms at 1×) before an event is released
+   * @param {() => number} getSpeed        current multiplier (Infinity = release immediately)
+   * @param {(next) => void} [onWaiting]   told which event is waiting (or null), e.g. for "typing…"
+   */
+  constructor(deliver, delayFor, getSpeed, onWaiting = () => {}) {
+    this.deliver = deliver;
+    this.delayFor = delayFor;
+    this.getSpeed = getSpeed;
+    this.onWaiting = onWaiting;
+    this.queue = [];
+    this.timer = null;
+  }
+
+  push(event) {
+    this.queue.push(event);
+    if (this.timer === null) this.scheduleNext();
+  }
+
+  scheduleNext() {
+    const next = this.queue[0] ?? null;
+    this.onWaiting(next);
+    if (!next) return;
+    const speed = this.getSpeed();
+    const delay = speed === Infinity ? 0 : this.delayFor(next) / speed;
+    this.timer = setTimeout(() => this.releaseNext(), delay);
+  }
+
+  releaseNext() {
+    this.timer = null;
+    const event = this.queue.shift();
+    try {
+      this.deliver(event);
+    } catch (error) {
+      // One bad event must not freeze the whole lane.
+      console.error('Failed to show event', event, error);
+    }
+    this.scheduleNext();
+  }
+
+  /** Speed changed: re-time the waiting event instead of letting it sit out the old delay. */
+  retime() {
+    if (this.timer === null) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.scheduleNext();
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.queue = [];
+  }
+}
+
+// ---------------------------------------------------------------- 5. chemistry chart
+
+/** Two lines, one per date, on one 0..100 axis. Kept outside Alpine: Chart.js objects must not be proxied. */
+function createChemistryChart(canvas, lanes) {
+  const turnLabels = Array.from({ length: TOTAL_TURNS }, (_, i) => `T${i + 1}`);
+  return new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: turnLabels,
+      datasets: lanes.map(lane => ({
+        label: `${lane.partner.name} · ${PICK_LABELS[lane.pick] ?? 'date'}`,
+        data: Array(TOTAL_TURNS).fill(null),
+        borderColor: lane.color,
+        backgroundColor: lane.color,
+        borderWidth: 2,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+        pointBorderColor: '#0d1117',
+        pointBorderWidth: 2,
+        tension: 0.3,
+        spanGaps: true,
+      })),
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 350 },
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        y: {
+          min: 0, max: 100,
+          ticks: { stepSize: 25, color: '#9c9c9c', font: { family: 'JetBrains Mono', size: 11 } },
+          grid: { color: 'rgba(255,255,255,0.06)' },
+          border: { display: false },
+        },
+        x: {
+          ticks: { color: '#9c9c9c', font: { family: 'JetBrains Mono', size: 11 } },
+          grid: { display: false },
+        },
+      },
+      plugins: {
+        legend: {
+          position: 'top', align: 'end',
+          labels: { color: '#e5e7eb', usePointStyle: true, boxWidth: 8, font: { family: 'JetBrains Mono', size: 11 } },
+        },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}% chemistry` } },
+      },
+    },
+  });
+}
+
+function plotChemistry(chart, laneIndex, turn, chemistry) {
+  if (!chart || turn < 1) return;
+  while (chart.data.labels.length < turn) chart.data.labels.push(`T${chart.data.labels.length + 1}`);
+  chart.data.datasets[laneIndex].data[turn - 1] = chemistry;
+  chart.update();
+}
+
+/** Mark director events on the x axis (e.g. "T3 ☕") so dips in the lines have a visible cause. */
+function markDirectorTurn(chart, turn, kind) {
+  if (!chart || turn < 1 || turn > chart.data.labels.length) return;
+  chart.data.labels[turn - 1] = `T${turn} ${DIRECTOR_ICONS[kind] ?? '🎬'}`;
+  chart.update('none');
+}
+
+// ---------------------------------------------------------------- 6. the Alpine component
+
+// Runtime objects that must not become reactive (timers, EventSources, the chart).
+const runtime = {
+  api: createApi(),
+  streams: new Map(),   // name → {close}
+  pacers: new Map(),    // name → EventPacer
+  relayTimers: new Map(), // date_id → countdown timeout for a paused date
+  chart: null,
+  clock: null,
+  retry: null,          // what the error banner's "Try again" re-runs
+};
+
+function closeStream(name) {
+  runtime.streams.get(name)?.close();
+  runtime.streams.delete(name);
+}
+
+function stopPacer(name) {
+  runtime.pacers.get(name)?.stop();
+  runtime.pacers.delete(name);
+}
+
+function clearRelayTimer(dateId) {
+  clearTimeout(runtime.relayTimers.get(dateId));
+  runtime.relayTimers.delete(dateId);
+}
+
+function stopEverything() {
+  for (const dateId of [...runtime.relayTimers.keys()]) clearRelayTimer(dateId);
+  for (const name of [...runtime.streams.keys()]) closeStream(name);
+  for (const name of [...runtime.pacers.keys()]) stopPacer(name);
+  runtime.chart?.destroy();
+  runtime.chart = null;
+}
+
+function newLane(dateId, index, candidate) {
+  return {
+    id: dateId,
+    index,
+    color: LANE_COLORS[index % LANE_COLORS.length],
+    pick: candidate?.pick ?? (index === 0 ? 'paper' : 'twin'),
+    partner: { id: candidate?.persona_id ?? null, name: candidate?.name ?? `Date ${index + 1}`, city: '' },
+    paperScore: candidate?.paper_score ?? null,
+    state: 'waiting',          // waiting | running | awaiting_human | done
+    turn: 0,
+    chemistry: null,
+    feed: [],                  // everything the curtain shows, in order
+    handshake: null,
+    pause: null,               // {turn, question, chips, deadline_s, endsAt, sent, answer}
+    verdict: null,
+    error: null,
+  };
+}
+
+document.addEventListener('alpine:init', () => {
+  Alpine.data('blindMirror', () => ({
+    // ---- app-wide
+    screen: 'landing',         // landing | onboarding | twin | matches | dates | final
+    mode: 'checking',          // checking | replay | live | offline
+    fixtureMode: FIXTURE_MODE,
+    notice: null,              // {text, canRetry} shown as a friendly banner
+    busy: false,
+    speed: '1x',
+    curtainOpen: false,
+    now: Date.now(),           // ticks for countdowns
+
+    // ---- landing
+    demoHumans: [],
+    human: null,
+
+    // ---- onboarding
+    chat: [],
+    formingTraits: [],
+    accuracy: 0,
+    companionTyping: false,
+    onboardingDone: false,
+    formingDealbreakers: [],   // shown as the chat reaches them
+    dealbreakers: [],          // every dealbreaker heard so far (kept even if onboarding is skipped)
+
+    // ---- twin card
+    twinView: null,            // {paper, twin, gaps, dealbreakers}
+
+    // ---- matches
+    matches: [],
+    showFiltered: false,
+
+    // ---- dates
+    lanes: [],
+    relayDrafts: {},           // date_id → free-text answer being typed
+
+    // shared helpers exposed to the template
+    CLASH_LABELS, CLASH_EXPLAINERS, GUARDRAIL_LABELS, PICK_LABELS, DIRECTOR_ICONS, TOTAL_TURNS, MAX_RELAY_TEXT,
+
+    init() {
+      runtime.clock = setInterval(() => { this.now = Date.now(); }, 250);
+      this.loadLanding();
+    },
+
+    // ============================================================ landing
+
+    async loadLanding() {
+      try {
+        const health = await runtime.api.getJson('/api/health');
+        this.mode = health.mode === 'live' ? 'live' : 'replay';
+        this.demoHumans = await runtime.api.getJson('/api/demo-humans');
+      } catch (error) {
+        this.mode = 'offline';
+        const hint = this.fixtureMode ? '' : ' · Start the server, or open this page with ?fixture=1 to use sample data.';
+        this.showError(error.message + hint, () => this.loadLanding());
+      }
+    },
+
+    get modeBadge() {
+      if (this.fixtureMode) return { text: 'Fixture data', tone: 'violet' };
+      return {
+        checking: { text: 'Connecting…', tone: 'stone' },
+        replay: { text: 'Replay · recorded AI runs', tone: 'amber' },
+        live: { text: 'Live · AI running now', tone: 'emerald' },
+        offline: { text: 'Offline', tone: 'rose' },
+      }[this.mode];
+    },
+
+    pickHuman(person) {
+      this.human = person;
+      this.startOnboarding();
+    },
+
+    // ============================================================ onboarding
+
+    startOnboarding() {
+      Object.assign(this, {
+        screen: 'onboarding', chat: [], formingTraits: [], formingDealbreakers: [], dealbreakers: [],
+        accuracy: 0, onboardingDone: false,
+      });
+      const pacer = new EventPacer(
+        event => this.applyOnboardingEvent(event),
+        onboardingEventDelay,
+        () => SPEEDS[this.speed],
+        next => { this.companionTyping = next?.type === 'message' && normalizeChatMessage(next.payload).role === 'companion'; },
+      );
+      runtime.pacers.set('onboarding', pacer);
+      const stream = runtime.api.openStream(
+        `/api/onboarding/${encodeURIComponent(this.human.id)}/stream`,
+        ONBOARDING_EVENTS,
+        event => {
+          // The whole replay has arrived; close now so the browser does not reconnect and replay it twice.
+          if (event.type === 'done' || event.type === 'error') closeStream('onboarding');
+          // Dealbreakers are user-owned facts, not animation: record them on arrival so the
+          // twin card has them even if the judge skips the chat.
+          if (event.type === 'dealbreaker') this.rememberDealbreaker(event.payload.label);
+          pacer.push(event);
+        },
+        () => this.onOnboardingConnectionLost(),
+      );
+      runtime.streams.set('onboarding', stream);
+    },
+
+    applyOnboardingEvent({ type, payload }) {
+      if (type === 'message') {
+        this.chat.push(normalizeChatMessage(payload));
+        this.scrollToBottom('[data-scroll="chat"]');
+      } else if (type === 'trait') {
+        this.formingTraits.push(payload.trait ?? payload);
+      } else if (type === 'dealbreaker') {
+        this.formingDealbreakers.push(payload.label);
+      } else if (type === 'accuracy') {
+        this.accuracy = normalizeAccuracy(payload);
+      } else if (type === 'done') {
+        this.onboardingDone = true;
+      } else if (type === 'error') {
+        this.showError(payload.message ?? 'The companion hit a problem.', () => this.startOnboarding());
+      }
+    },
+
+    rememberDealbreaker(label) {
+      if (label && !this.dealbreakers.includes(label)) this.dealbreakers.push(label);
+    },
+
+    onOnboardingConnectionLost() {
+      if (this.onboardingDone) return;
+      this.showError('Lost the connection to your companion.', () => this.startOnboarding());
+    },
+
+    /** Skip straight to the twin card; the twin is already built server-side for demo humans. */
+    skipOnboarding() {
+      closeStream('onboarding');
+      stopPacer('onboarding');
+      this.companionTyping = false;
+      this.goToTwin();
+    },
+
+    get accuracyLabel() {
+      if (this.accuracy >= 80) return 'Your twin sounds like you';
+      if (this.accuracy >= 45) return 'Getting there';
+      return 'Still learning';
+    },
+
+    // ============================================================ twin card
+
+    async goToTwin() {
+      stopPacer('onboarding');
+      await this.withBusy(async () => {
+        this.twinView = await runtime.api.getJson(`/api/twin/${encodeURIComponent(this.human.id)}`);
+        // The server's list (labels) is authoritative; merge it with what the chat already showed.
+        for (const label of this.twinView.dealbreakers ?? []) this.rememberDealbreaker(label);
+        this.screen = 'twin';
+      }, () => this.goToTwin());
+    },
+
+    /** "That's not me": the trait is flagged for re-testing, never deleted. Evidence decides. */
+    async disputeTrait(trait) {
+      try {
+        const reply = await runtime.api.postJson(
+          `/api/twin/${encodeURIComponent(this.human.id)}/dispute`, { trait: trait.name });
+        trait.status = reply?.trait?.status ?? 'disputed';
+      } catch (error) {
+        this.showError(`Couldn't flag "${trait.name}": ${error.message}`);
+      }
+    },
+
+    confidencePercent(trait) {
+      return Math.round((trait.confidence ?? 0) * 100);
+    },
+
+    // ============================================================ matches
+
+    async goToMatches() {
+      await this.withBusy(async () => {
+        this.matches = await runtime.api.getJson(`/api/matches/${encodeURIComponent(this.human.id)}`);
+        this.showFiltered = false;
+        this.screen = 'matches';
+      }, () => this.goToMatches());
+    },
+
+    /** Eligible and handshake-blocked candidates, in the server's paper-score order. */
+    get rankedMatches() {
+      return this.matches.filter(m => m.status !== 'filtered_preferences');
+    },
+
+    get filteredMatches() {
+      return this.matches.filter(m => m.status === 'filtered_preferences');
+    },
+
+    get datesPossible() {
+      return this.matches.some(m => m.pick);
+    },
+
+    get sendButtonLabel() {
+      const count = this.matches.filter(m => m.pick).length;
+      return count === 1 ? 'Send my twin on a date' : `Send my twin on ${count} dates`;
+    },
+
+    /** Heading above a candidate's twin_reasons: they explain the Twin's pick, and low twin scores. */
+    reasonHeading(match) {
+      if (match.pick === 'twin') return `Why your twin picked ${match.name}`;
+      if ((match.twin_score ?? 100) < 50) return `Why your twin has doubts about ${match.name}`;
+      return 'How your twins fit';
+    },
+
+    /** "+12 Maya needs a plan; Priya makes one" → {points: "+12", text: "...", positive: true} */
+    splitReason(reason) {
+      const match = /^([+-]\d+)\s+(.*)$/.exec(reason);
+      if (!match) return { points: '', text: reason, positive: true };
+      return { points: match[1], text: match[2], positive: !match[1].startsWith('-') };
+    },
+
+    // ============================================================ dates
+
+    async sendOnDates() {
+      await this.withBusy(async () => {
+        const { date_ids: dateIds } = await runtime.api.postJson('/api/dates', { persona_id: this.human.id });
+        if (!Array.isArray(dateIds) || dateIds.length === 0) throw new Error('No dates could be arranged.');
+        this.startDates(dateIds);
+      }, () => this.sendOnDates());
+    },
+
+    startDates(dateIds) {
+      // The contract returns [paper_pick, twin_pick] (or just one id when only one candidate is
+      // eligible); pre-fill each lane from its match card.
+      const picks = ['paper', 'twin'];
+      this.lanes = dateIds.map((id, i) => newLane(id, i, this.matches.find(m => m.pick === picks[i])));
+      this.relayDrafts = Object.fromEntries(dateIds.map(id => [id, '']));
+      this.screen = 'dates';
+      this.$nextTick(() => {
+        runtime.chart?.destroy();
+        runtime.chart = createChemistryChart(document.getElementById('chemistry-chart'), this.lanes);
+      });
+
+      const finished = new Set(); // lanes whose final event has *arrived* (not necessarily shown yet)
+      for (const lane of this.lanes) {
+        runtime.pacers.set(lane.id, new EventPacer(
+          event => this.applyDateEvent(lane, event), dateEventDelay, () => SPEEDS[this.speed]));
+      }
+      const stream = runtime.api.openStream(
+        `/api/dates/stream?ids=${dateIds.map(encodeURIComponent).join(',')}`,
+        DATE_EVENTS,
+        event => this.receiveDateEvent(event, finished),
+        () => {
+          if (finished.size < this.lanes.length) this.showError('Lost the connection to the dates. Refresh to try again.');
+        },
+      );
+      runtime.streams.set('dates', stream);
+    },
+
+    /** Route an arriving event to its lane's pacer; close the stream once every date has ended. */
+    receiveDateEvent(event, finished) {
+      const lane = this.lanes.find(l => l.id === event.date_id);
+      if (!lane) {
+        if (event.type === 'error') this.showError(event.payload.message ?? 'The dates hit a problem.');
+        return;
+      }
+      const endsDate = event.type === 'verdict' || event.type === 'error'
+        || (event.type === 'status' && event.payload.state === 'done');
+      if (endsDate) finished.add(lane.id);
+      if (finished.size === this.lanes.length) closeStream('dates');
+      runtime.pacers.get(lane.id)?.push(event);
+    },
+
+    applyDateEvent(lane, { type, payload }) {
+      const handlers = {
+        status: () => this.applyStatus(lane, payload),
+        handshake: () => { lane.handshake = payload; },
+        director: () => markDirectorTurn(runtime.chart, payload.turn, payload.kind),
+        turn: () => this.applyTurn(lane, payload),
+        guardrail: () => {}, // curtain-only: the feed entry below is all it needs
+        pause: () => this.startRelay(lane, payload),
+        resume: () => {
+          clearRelayTimer(lane.id);
+          lane.state = 'running';
+          lane.pause = null;
+        },
+        vote: () => {}, // curtain-only; the verdict repeats the votes for the product view
+        verdict: () => {
+          lane.verdict = payload;
+          lane.state = 'done';
+        },
+        error: () => {
+          lane.error = payload.message ?? 'Something went wrong on this date.';
+          lane.state = 'done';
+        },
+      };
+      handlers[type]?.();
+      if (type === 'status') return; // status only drives the lane header, it has no feed card
+      lane.feed.push({ key: `${type}-${lane.feed.length}`, type, payload });
+      this.scrollToBottom(`[data-scroll="lane-${lane.index}"]`);
+    },
+
+    applyStatus(lane, payload) {
+      if (payload.partner) lane.partner = { ...lane.partner, ...payload.partner };
+      if (payload.paper_score != null) lane.paperScore = payload.paper_score;
+      // A finished lane never goes back. "done" from status alone (handshake failed, so no
+      // verdict) still ends the lane.
+      if (payload.state && lane.state !== 'done') lane.state = payload.state;
+    },
+
+    applyTurn(lane, payload) {
+      lane.turn = payload.turn;
+      lane.chemistry = payload.chemistry;
+      plotChemistry(runtime.chart, lane.index, payload.turn, payload.chemistry);
+    },
+
+    // ---- relay (the companion asks the human a disguised question mid-date)
+
+    get pausedLanes() {
+      return this.lanes.filter(lane => lane.pause);
+    },
+
+    secondsLeft(lane) {
+      if (!lane.pause) return 0;
+      return Math.max(0, Math.ceil((lane.pause.endsAt - this.now) / 1000));
+    },
+
+    /**
+     * The UI owns the relay countdown: the server reaches a pause long before the pacer shows it,
+     * so the clock starts only when the question is actually on screen.
+     */
+    startRelay(lane, payload) {
+      const deadlineMs = (payload.deadline_s ?? 0) * 1000;
+      lane.state = 'awaiting_human';
+      lane.pause = { ...payload, endsAt: Date.now() + deadlineMs, sent: false, answer: '' };
+      clearRelayTimer(lane.id);
+      runtime.relayTimers.set(lane.id, setTimeout(() => this.relayTimedOut(lane), deadlineMs));
+    },
+
+    /** No answer in time: tell the server, which resumes the date on the twin's stored persona. */
+    relayTimedOut(lane) {
+      runtime.relayTimers.delete(lane.id);
+      if (!lane.pause || lane.pause.sent) return;
+      lane.pause.sent = true;
+      this.postRelay(lane, { answer: '', timeout: true });
+    },
+
+    answerRelay(lane, answer) {
+      const text = (answer ?? '').trim().slice(0, MAX_RELAY_TEXT);
+      if (!text || !lane.pause || lane.pause.sent) return;
+      clearRelayTimer(lane.id);
+      lane.pause.sent = true;
+      lane.pause.answer = text;
+      this.relayDrafts[lane.id] = '';
+      this.postRelay(lane, { answer: text });
+    },
+
+    async postRelay(lane, body) {
+      try {
+        await runtime.api.postJson(`/api/relay/${encodeURIComponent(lane.id)}/answer`, body);
+      } catch (error) {
+        // Let the judge answer again; without an answer the date would stay paused forever.
+        if (lane.pause) lane.pause.sent = false;
+        this.showError(`Your answer didn't reach the date: ${error.message}`);
+      }
+    },
+
+    // ---- product-side helpers
+
+    get datesHeadline() {
+      if (this.allDatesDone) return 'Your twin is back';
+      return this.lanes.length === 1 ? 'Your twin is on a date right now' : `Your twin is on ${this.lanes.length} dates right now`;
+    },
+
+    /** The results screen needs at least one verdict; a date can also end early on an error. */
+    get anyVerdict() {
+      return this.lanes.some(lane => lane.verdict);
+    },
+
+    get allDatesDone() {
+      return this.lanes.length > 0 && this.lanes.every(lane => lane.state === 'done');
+    },
+
+    laneStatusText(lane) {
+      if (lane.error) return 'Something went wrong on this date';
+      if (lane.handshake && !lane.handshake.passed) return `Called off by the handshake: ${lane.handshake.failed_on}`;
+      return {
+        waiting: 'Getting ready…',
+        running: lane.turn ? `On the date · turn ${lane.turn} of ${TOTAL_TURNS}` : 'Saying hello…',
+        awaiting_human: 'Paused · your companion has a quick question',
+        done: 'Date finished',
+      }[lane.state] ?? lane.state;
+    },
+
+    laneProgress(lane) {
+      if (lane.state === 'done') return 100;
+      return Math.round((lane.turn / TOTAL_TURNS) * 100);
+    },
+
+    nameOf(lane, personaId) {
+      if (personaId === this.human?.id) return this.human.name;
+      if (personaId === lane.partner.id) return lane.partner.name;
+      return personaId ? personaId.charAt(0).toUpperCase() + personaId.slice(1) : 'Someone';
+    },
+
+    isSelf(personaId) {
+      return personaId === this.human?.id;
+    },
+
+    tagTone(tag) {
+      if (POSITIVE_TAGS.has(tag)) return 'positive';
+      if (NEGATIVE_TAGS.has(tag)) return 'negative';
+      return 'neutral';
+    },
+
+    tagLabel(tag) {
+      return tag.toLowerCase().replaceAll('_', ' ');
+    },
+
+    signedDelta(value) {
+      const n = Number(value ?? 0);
+      return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
+    },
+
+    roundScore(value) {
+      return value == null ? '–' : Math.round(value);
+    },
+
+    // ============================================================ final
+
+    goToFinal() {
+      this.screen = 'final';
+    },
+
+    /** Paper rank vs chemistry rank: the payoff of the whole demo. */
+    get finalSummary() {
+      const dated = this.lanes.filter(lane => lane.verdict);
+      const paperPick = this.lanes.find(lane => lane.pick === 'paper');
+      const twinPick = this.lanes.find(lane => lane.pick === 'twin');
+      const byPaper = [...dated].sort((a, b) => b.verdict.paper_score - a.verdict.paper_score);
+      const byChemistry = [...dated].sort((a, b) => b.verdict.chemistry_score - a.verdict.chemistry_score);
+      const paperMissed = Boolean(twinPick?.verdict?.intro_unlocked && !paperPick?.verdict?.intro_unlocked);
+      const intros = dated.filter(lane => lane.verdict.intro_unlocked);
+      return { paperPick, twinPick, byPaper, byChemistry, paperMissed, intros, ...this.finalHeadlines(paperPick, twinPick, paperMissed, intros) };
+    },
+
+    /** Two-line headline; copes with a single date (only one candidate was eligible). */
+    finalHeadlines(paperPick, twinPick, paperMissed, intros) {
+      const lines = [];
+      if (paperPick) lines.push(`Your profile picked ${paperPick.partner.name}.`);
+      if (twinPick) lines.push(`Your twin picked ${twinPick.partner.name}.`);
+      let subline = 'No intro this time, and now you know why.';
+      if (paperMissed) subline = 'The app found the match the paper missed.';
+      else if (intros.length) subline = 'Your twin found someone worth meeting.';
+      return { lines, subline };
+    },
+
+    // ============================================================ controls
+
+    setSpeed(speed) {
+      this.speed = speed;
+      for (const pacer of runtime.pacers.values()) pacer.retime();
+    },
+
+    get speedControlVisible() {
+      return this.screen === 'onboarding' || this.screen === 'dates';
+    },
+
+    get curtainAvailable() {
+      return this.screen === 'dates' || this.screen === 'final';
+    },
+
+    get splitView() {
+      return this.curtainOpen && this.curtainAvailable;
+    },
+
+    toggleCurtain() {
+      this.curtainOpen = !this.curtainOpen;
+      // Chart.js measures on resize; nudge it once the panel is visible.
+      this.$nextTick(() => runtime.chart?.resize());
+    },
+
+    restart() {
+      stopEverything();
+      Object.assign(this, {
+        screen: 'landing', human: null, chat: [], formingTraits: [], accuracy: 0, onboardingDone: false,
+        formingDealbreakers: [], dealbreakers: [],
+        twinView: null, matches: [], lanes: [], relayDrafts: {}, curtainOpen: false, notice: null,
+      });
+      if (this.mode === 'offline') this.loadLanding();
+    },
+
+    // ============================================================ utilities
+
+    /**
+     * The retry callback lives in `runtime`, not in reactive state: Alpine calls any function an
+     * expression evaluates to, so `x-show="notice.retry"` would silently re-run the request.
+     */
+    showError(text, retry = null) {
+      runtime.retry = retry;
+      this.notice = { text, canRetry: Boolean(retry) };
+    },
+
+    retryNotice() {
+      const retry = runtime.retry;
+      runtime.retry = null;
+      this.notice = null;
+      retry?.();
+    },
+
+    /** Run a screen-changing request with a spinner; on failure show a friendly retry banner. */
+    async withBusy(task, retry) {
+      this.busy = true;
+      this.notice = null;
+      try {
+        await task();
+      } catch (error) {
+        this.showError(error.message, retry);
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    scrollToBottom(selector) {
+      this.$nextTick(() => {
+        const el = document.querySelector(selector);
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    },
+  }));
+});

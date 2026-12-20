@@ -1,0 +1,20 @@
+[
+  {
+    "id": "maya", "name": "Maya", "age": 29, "job": "Product designer", "city": "Lisbon",
+    "paper": {
+      "headline": "Easygoing, spontaneous, go with the flow",
+      "self_traits": ["spontaneous", "easygoing", "adventurous", "funny"],
+      "values": ["honesty", "growth", "independence"],
+      "interests": ["travel", "design", "live music", "cooking"]
+    }
+  },
+  {
+    "id": "dev", "name": "Dev", "age": 31, "job": "ER nurse", "city": "Toronto",
+    "paper": {
+      "headline": "Adventurous, loves travel and the unknown",
+      "self_traits": ["adventurous", "spontaneous", "outgoing", "curious"],
+      "values": ["kindness", "honesty", "family"],
+      "interests": ["travel", "hiking", "cooking", "podcasts"]
+    }
+  }
+]

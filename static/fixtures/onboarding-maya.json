@@ -1,0 +1,140 @@
+[
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Hey Maya! I'm your companion — basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask later may shape how your twin acts on dates. So, how's your week been?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Honestly good! Work's chaotic but I'm pretty easygoing about it. I just go with the flow."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.06
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Love that. So what does a perfect Saturday look like for you? Total blank page?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Yeah, totally spontaneous. Maybe brunch, maybe a gallery, see where the day takes me. Spontaneity is great when it's scheduled."
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "dry humor",
+      "evidence": "Spontaneity is great when it's scheduled.",
+      "confidence": 0.8
+    }
+  },
+  {
+    "type": "accuracy",
+    "value": 0.22
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Wait, was that a joke or a confession? 😄 Okay: your friends pick a new restaurant last minute tonight. What do you do?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Oh I'm fine with it, whatever they want. I already booked the 7:15 table, just in case. Someone has to."
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "planner",
+      "evidence": "I already booked the 7:15 table, just in case.",
+      "confidence": 0.9
+    }
+  },
+  {
+    "type": "accuracy",
+    "value": 0.4
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "You booked a table for a plan that didn't exist yet. Iconic. Quick one: anything that's an instant no for you in a person?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Smoking, 100%. And people who aren't looking for anything long-term. I've done the \"let's see where it goes\" thing, it went nowhere."
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Smoking"
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Not wanting anything long-term"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.6
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Noted and locked: those two are yours, and your twin will never bend on them. Now say the restaurant loses your booking. What happens?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Ugh. I'd stay calm. Mostly. If it's going wrong I'd rather just fix it myself. Standing around waiting for someone else to sort it out drives me up the wall."
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "controlling under stress",
+      "evidence": "If it's going wrong I'd rather just fix it myself.",
+      "confidence": 0.75
+    }
+  },
+  {
+    "type": "accuracy",
+    "value": 0.76
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Calm, but with a clipboard. Got it. What makes someone fun to be around for you?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Someone who makes me laugh, but takes things seriously when they matter. Not everything is a bit."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.81
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Last one for now: your ideal first date, in one line?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Somewhere good, a backup place nearby, and a person who shows up on time. Very relaxed, as you can see."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.87
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Very relaxed. 😄 I've got a good picture of you, Maya. Your twin is ready. Fair warning: it might be a little more honest than your profile."
+  },
+  {
+    "type": "done"
+  }
+]

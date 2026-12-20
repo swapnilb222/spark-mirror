@@ -1,0 +1,74 @@
+{
+  "paper": {
+    "headline": "Adventurous, loves travel and the unknown",
+    "self_traits": [
+      "adventurous",
+      "spontaneous",
+      "outgoing",
+      "curious"
+    ],
+    "values": [
+      "kindness",
+      "honesty",
+      "family"
+    ],
+    "interests": [
+      "travel",
+      "hiking",
+      "cooking",
+      "podcasts"
+    ]
+  },
+  "twin": {
+    "traits": [
+      {
+        "name": "anxious under uncertainty",
+        "evidence": "I like adventures, I just like knowing where the bathroom is.",
+        "confidence": 0.85,
+        "status": "active"
+      },
+      {
+        "name": "seeks reassurance",
+        "evidence": "Was that weird? Sorry, that was probably weird.",
+        "confidence": 0.8,
+        "status": "active"
+      },
+      {
+        "name": "warm humor",
+        "evidence": "Twelve-hour shifts make you laugh at anything.",
+        "confidence": 0.75,
+        "status": "active"
+      }
+    ],
+    "pacing": "slow, long, thoughtful replies; asks many questions",
+    "humor": "warm, self-deprecating",
+    "conflict_style": "avoids conflict, over-apologizes",
+    "stress_response": "needs reassurance; notices how people treat others",
+    "voice_anchors": [
+      "Was that weird? Sorry, that was probably weird.",
+      "I see enough chaos at work."
+    ],
+    "private_goals": [
+      "feel safe being a bit anxious",
+      "see kindness, not just hear about it"
+    ]
+  },
+  "gaps": [
+    {
+      "says": "adventurous",
+      "acts": "anxious under uncertainty",
+      "evidence": "I like adventures, I just like knowing where the bathroom is.",
+      "why": "Claims to love the unknown, but gets anxious when things are uncertain."
+    },
+    {
+      "says": "outgoing",
+      "acts": "seeks reassurance",
+      "evidence": "Was that weird? Sorry, that was probably weird.",
+      "why": "Comes across as confident on paper, but keeps checking how they're landing."
+    }
+  ],
+  "dealbreakers": [
+    "Rudeness to service staff",
+    "Heavy drinking"
+  ]
+}

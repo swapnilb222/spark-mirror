@@ -1,0 +1,126 @@
+[
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Hey Dev! I'm your companion — basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask later may shape how your twin acts on dates. So, how's your week been?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Hey! Busy, good busy. I'm an ER nurse, so the week is basically a blur of coffee and alarms. I love it though. Twelve-hour shifts make you laugh at anything. So how does this work, you just ask me stuff?"
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "warm humor",
+      "evidence": "Twelve-hour shifts make you laugh at anything.",
+      "confidence": 0.75
+    }
+  },
+  {
+    "type": "accuracy",
+    "value": 0.16
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Pretty much. No forms, I promise. Your profile says you love travel and the unknown. What's the most \"unknown\" thing you've done lately?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Okay so, last spring I went to Lisbon without a full itinerary, which for me is wild. I mean, I had the hotel and the first two days planned. And the airport transfer. I like adventures, I just like knowing where the bathroom is. Is that a normal amount of planning?"
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "anxious under uncertainty",
+      "evidence": "I like adventures, I just like knowing where the bathroom is.",
+      "confidence": 0.85
+    }
+  },
+  {
+    "type": "accuracy",
+    "value": 0.33
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Extremely normal. Bathrooms are important. Quick one: anything that's an instant no for you in a person?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Oh, easy. If someone's rude to a waiter or a barista, I'm done, I can't unsee it. And heavy drinking. I've patched up too many Saturday nights, I see enough chaos at work. Was that weird? Sorry, that was probably weird."
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "seeks reassurance",
+      "evidence": "Was that weird? Sorry, that was probably weird.",
+      "confidence": 0.8
+    }
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Rudeness to service staff"
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Heavy drinking"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.64
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Not weird at all, that's exactly what I needed. Both are locked; your twin won't budge on them. Now imagine your date is 20 minutes late and not answering texts. What's going on in your head?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Honestly? First I assume they're fine, then I assume they got lost, then I'm wondering if they're okay. Occupational hazard. I'd text \"no rush!\" and then check my phone every 40 seconds. What would you do?"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.7
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "I'd also pretend I wasn't checking. What makes you feel at ease with someone new?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "When they're kind without making a show of it, like how they talk to the bus driver. And when they don't mind me asking a million questions. I like knowing people properly, you know?"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.75
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Love that. Last one: your dream first date, in one line?"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Somewhere cozy, a walk if the weather's nice, and a backup plan if it rains. See? Adventurous."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.81
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Very adventurous. 😄 I've got a good sense of you, Dev. Your twin is ready, and it might be a little more honest than your profile, in a nice way."
+  },
+  {
+    "type": "done"
+  }
+]
