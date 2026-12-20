@@ -1,9 +1,9 @@
 """Scoring a date: running chemistry, the final verdict, and the twins' private votes.
 
 Rule of the house: **code decides the numbers, the LLM only talks.** Chemistry, clash type and
-evidence come from the twins' structured signals (vibe_delta + signal tags), so every score can be
-traced to a turn. The LLM is used for two things only: each twin's yes/no vote (it is that twin's
-own opinion) and a short narration of the verdict.
+evidence come from the twins' structured signals (vibe_delta + signal tags) and the humans'
+checkpoint answers, so every score can be traced to a turn or an answer. The LLM is used for two
+things only: each twin's yes/no vote (it is that twin's own opinion) and a short narration.
 """
 
 import re
@@ -15,6 +15,7 @@ from app.llm import LLM
 from app.metrics import transcript_metrics
 from app.matcher import paper_score, self_trait_overlap
 from app.models import ClashType, Evidence, Persona, SignalTag, TurnOutput, Verdict, Vote
+from app.prompts import HUMAN_NO
 
 # ---------------------------------------------------------------- running chemistry
 
@@ -110,9 +111,18 @@ def chameleon_speakers(turns: list[dict]) -> list[str]:
     return [speaker for speaker, outs in by_speaker.items() if is_chameleon(outs)]
 
 
-# §3f composite weights. Signals (each twin's felt experience) carry most of the score.
+# §3f composite weights, with the humans' checkpoint answers added. Each person's OWN perception
+# is the strongest predictor we know of (Joel et al. 2020, §2.1), and the humans are the people
+# themselves, so their answers get a fifth of the score; every twin-side weight keeps its §3f
+# proportion (x0.8), so a date with no checkpoint answers scores exactly as before. The humans
+# don't get more because c1-c3 are disguised style questions, not a verdict on this partner, and
+# c4's "No" is already a hard gate on the intro; the twins' signals cover all 18 turns.
 COMPOSITE_WEIGHTS: dict[str, float] = {
-    "signals": 0.60, "responsiveness": 0.15, "reciprocity": 0.10, "repair": 0.10, "style": 0.05}
+    "signals": 0.48, "humans": 0.20, "responsiveness": 0.12, "reciprocity": 0.08,
+    "repair": 0.08, "style": 0.04}
+# Within one human's answers, c4 ("would you want to meet them?") counts three times as much as
+# each disguised question: it is the only direct read of this partner.
+CHECKPOINT_WEIGHTS: dict[int, float] = {1: 1.0, 2: 1.0, 3: 1.0, 4: 3.0}
 INTERROGATION_PENALTY = 5.0   # per side that only asks questions and never shares (§3c M2)
 # §3f wants LSM z-scored against all recorded dates; we have too few, so map it linearly instead:
 # 0.60 (clearly different styles) -> 0, 0.95 (near-identical) -> 100, clamped.
@@ -130,15 +140,35 @@ def components(outputs: list[TurnOutput], m: dict[str, float]) -> dict[str, floa
     }.items()}
 
 
-def score_date(turns: list[dict]) -> tuple[float, dict[str, float], dict[str, float]]:
+def humans_component(checkpoints: list[dict] | None) -> float | None:
+    """0..100 from both humans' checkpoint valences (-1..+1), c4 weighted most; None if no human
+    answered anything. Each side is averaged first, so both people count the same."""
+    sides: dict[str, list[tuple[float, float]]] = {}
+    for cp in checkpoints or []:
+        weight = CHECKPOINT_WEIGHTS.get(cp["checkpoint"], 1.0)
+        for answer in cp["answers"]:
+            sides.setdefault(answer["side"], []).append((weight, answer["valence"]))
+    if not sides:
+        return None
+    means = [sum(w * v for w, v in pairs) / sum(w for w, _ in pairs) for pairs in sides.values()]
+    return round(50 + 50 * sum(means) / len(means), 1)
+
+
+def score_date(turns: list[dict], checkpoints: list[dict] | None = None
+               ) -> tuple[float, dict[str, float], dict[str, float]]:
     """(final chemistry, metrics, components). Composite, then interrogation and mirroring
-    penalties, then the chameleon cap: LSM never lifts a chameleon (a mirror matches style)."""
+    penalties, then the chameleon cap: LSM never lifts a chameleon (a mirror matches style).
+    Without checkpoint answers the weights of the parts present are renormalized."""
     outputs = [private(t) for t in turns]
     m = transcript_metrics(turns)
     if not outputs:   # nothing happened: the neutral start, not a composite of zeros
         return START_CHEMISTRY, m, {}
     parts = components(outputs, m)
-    score = sum(COMPOSITE_WEIGHTS[k] * parts[k] for k in COMPOSITE_WEIGHTS)
+    humans = humans_component(checkpoints)
+    if humans is not None:
+        parts["humans"] = humans
+    weights = {k: w for k, w in COMPOSITE_WEIGHTS.items() if k in parts}
+    score = sum(w * parts[k] for k, w in weights.items()) / sum(weights.values())
     score -= INTERROGATION_PENALTY * m["interrogating_sides"]
     score -= MIRROR_END_PENALTY * sum(o.signal_tags.count("MIRRORING") for o in outputs)
     score = clamp(score)
@@ -159,6 +189,10 @@ TAG_REVEALS_FACT: dict[str, str] = {"RUDE_TO_STAFF": "rude_to_staff"}
 MIRROR_TRAP_OVERLAP = 0.5   # they claimed to be this alike on paper (self-trait Dice overlap)
 TRAP_TAGS = ("DISMISSED", "BOUNDARY_HIT", "VALUES_CLASH")
 MIN_PACING_CLASHES = 2
+# Anxiety Spiral thresholds (metrics.py M7): each side sought reassurance on at least this many
+# turns, and at most half of the stress moments (mix-up, rain) got a concrete plan from anyone.
+MIN_REASSURANCE_TURNS = 2
+MAX_SPIRAL_PLAN_RATE = 0.5
 
 
 def tag_counts(turns: list[dict]) -> Counter:
@@ -170,12 +204,23 @@ def emergent_dealbreaker(a: Persona, b: Persona, counts: Counter) -> bool:
     return any(counts[tag] and fact in held for tag, fact in TAG_REVEALS_FACT.items())
 
 
+def anxiety_spiral(turns: list[dict], m: dict[str, float]) -> bool:
+    """Two warm people who both wait to be reassured: under stress nobody proposes a plan, both
+    keep seeking reassurance, and the date cools each time something goes wrong. Each trait
+    looks complementary on its own (warm, curious, same pace); only the interaction shows it."""
+    return (m.get("reassurance_min", 0) >= MIN_REASSURANCE_TURNS
+            and m.get("plan_rate", 1) <= MAX_SPIRAL_PLAN_RATE
+            and m.get("stress_vibe", 0) < 0)
+
+
 def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float,
-                   mutual_yes: bool = True) -> ClashType | None:
+                   mutual_yes: bool = True, metrics: dict[str, float] | None = None
+                   ) -> ClashType | None:
     """Deterministic, first rule wins. Dealbreakers and chameleons count even on a 'nice' date.
 
-    A date only counts as having gone well when the chemistry is high AND both twins said yes:
-    live, a Leo date scored 68 while both twins voted no, and it deserved a label.
+    A date only counts as having gone well when the chemistry is high AND both twins (and both
+    humans) said yes: live, a Leo date scored 68 while both twins voted no, and it deserved a
+    label.
     """
     counts = tag_counts(turns)
     if emergent_dealbreaker(a, b, counts):
@@ -184,6 +229,10 @@ def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float,
         return "CHAMELEON"
     if chemistry >= GOOD_DATE and mutual_yes:
         return None
+    # Before the Mirror Trap: a spiral is the more specific explanation of a failed date, and
+    # two anxious people can easily share a self-trait or two on paper.
+    if anxiety_spiral(turns, metrics if metrics is not None else transcript_metrics(turns)):
+        return "ANXIETY_SPIRAL"
     # The Mirror Trap comes before pacing: it explains why the *paper* score was wrong (they
     # claimed to be alike), while pacing friction is usually one symptom of it. Live, a Maya-Leo
     # date tagged its plans-vs-no-plans fight as PACING_CLASH six times and DISMISSED four.
@@ -281,11 +330,13 @@ CLASH_LABELS: dict[str, str] = {
     "PACING_MISMATCH": "Pacing Mismatch: they never found the same rhythm",
     "EMERGENT_DEALBREAKER": "Emergent Dealbreaker: a dealbreaker showed up in behavior",
     "CHAMELEON": "Chameleon: one side mirrored everything, so there was no real signal",
+    "ANXIETY_SPIRAL": "Anxiety Spiral: both waited to be reassured, so nobody made a plan",
 }
 
 SUMMARY_SYSTEM = """You narrate the result of a date between two AI twins for a dating app.
 Write 2-3 plain sentences. Use ONLY the facts given; never change or invent numbers, and do not
-add events. Quote at most one line of evidence."""
+add events. Quote at most one line of evidence. Do not say whether the two will be introduced:
+the app adds that itself."""
 
 
 def summary_facts(a: Persona, b: Persona, paper: float, chemistry: float,
@@ -299,11 +350,28 @@ def summary_facts(a: Persona, b: Persona, paper: float, chemistry: float,
 
 
 def fallback_summary(a: Persona, b: Persona, paper: float, chemistry: float,
-                     clash: ClashType | None, intro: bool) -> str:
-    outcome = "Intro unlocked." if intro else "No intro this time."
+                     clash: ClashType | None, outcome: str) -> str:
     reason = f" {CLASH_LABELS[clash]}." if clash else ""
     return (f"{a.name} and {b.name}: {paper:.0f}% on paper, {chemistry:.0f}% chemistry on the "
             f"date.{reason} {outcome}")
+
+
+def humans_who_said_no(a: Persona, b: Persona, checkpoints: list[dict] | None) -> list[str]:
+    names = {"a": a.name, "b": b.name}
+    return [names[ans["side"]] for cp in checkpoints or [] if cp["checkpoint"] == 4
+            for ans in cp["answers"] if ans["answer"] == HUMAN_NO]
+
+
+def human_outcome(a: Persona, b: Persona, checkpoints: list[dict] | None, intro: bool) -> str:
+    """The decision in plain words, written by code. The narration is recorded once per path,
+    but the judge's c4 answer can differ from the recorded one, so the outcome never comes
+    from the LLM."""
+    said_no = humans_who_said_no(a, b, checkpoints)
+    if said_no:
+        who = " and ".join(said_no)
+        return (f"{who} said \"{HUMAN_NO}\" at the last check-in, so there is no intro: "
+                f"a human's no always wins over the twins.")
+    return "Intro unlocked." if intro else "No intro this time."
 
 
 PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
@@ -331,20 +399,32 @@ async def narrate(facts: str, fallback: str, llm: LLM, call_prefix: str,
 
 # ---------------------------------------------------------------- the verdict
 
-async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_prefix: str) -> Verdict:
-    """Score a finished date. turns = [{turn, speaker, speech, private: TurnOutput}]."""
+async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_prefix: str,
+                   checkpoints: list[dict] | None = None) -> Verdict:
+    """Score a finished date. turns = [{turn, speaker, speech, private: TurnOutput}];
+    checkpoints = the `checkpoint` event payloads (both humans' answers), if any.
+
+    The twins vote on the date alone: their vote calls never see the humans' answers."""
     paper = paper_score(a, b)
-    chemistry, metrics, parts = score_date(turns)
-    votes = [await cast_vote(p, turns, llm, call_prefix, chemistry) for p in (a, b)]
+    chemistry, metrics, parts = score_date(turns, checkpoints)
+    # A vote that falls back to a score must not lean on the humans' answers either.
+    twins_only = score_date(turns)[0] if checkpoints else chemistry
+    votes = [await cast_vote(p, turns, llm, call_prefix, twins_only) for p in (a, b)]
+    human_no = bool(humans_who_said_no(a, b, checkpoints))
     mutual_yes = all(v.yes for v in votes)
-    clash = classify_clash(a, b, turns, chemistry, mutual_yes=mutual_yes)
+    clash = classify_clash(a, b, turns, chemistry, mutual_yes=mutual_yes and not human_no,
+                           metrics=metrics)
     # Dealbreakers are user-owned guardrails (research §3f: dealbreaker-level overrides): when one
-    # shows up in behaviour, a twin's polite yes can't overrule its human's hard no.
-    intro = mutual_yes and clash != "EMERGENT_DEALBREAKER"
+    # shows up in behaviour, a twin's polite yes can't overrule its human's hard no. The same
+    # goes for a human who says plainly, after the date, that they don't want to meet.
+    intro = mutual_yes and not human_no and clash != "EMERGENT_DEALBREAKER"
     evidence = pick_evidence(turns, {a.id: a.name, b.id: b.name})
+    outcome = human_outcome(a, b, checkpoints, intro)
+    fallback = fallback_summary(a, b, paper, chemistry, clash, outcome)
     summary = await narrate(summary_facts(a, b, paper, chemistry, clash, evidence, votes),
-                            fallback_summary(a, b, paper, chemistry, clash, intro),
-                            llm, call_prefix, numbers=(paper, chemistry))
+                            fallback, llm, call_prefix, numbers=(paper, chemistry))
+    if checkpoints and summary != fallback:   # with humans in the loop, code states the outcome
+        summary = f"{summary} {outcome}"
     return Verdict(paper_score=paper, chemistry_score=chemistry, clash_type=clash,
                    summary=summary, evidence=evidence, votes=votes, intro_unlocked=intro,
                    metrics=metrics, components=parts)

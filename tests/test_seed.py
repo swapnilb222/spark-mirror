@@ -19,7 +19,7 @@ def test_ids_are_unique():
 def test_each_demo_human_has_the_designed_eligible_pool():
     people = by_id()
     matches = [p for p in people.values() if p["role"] == "match"]
-    expected = {"maya": {"leo", "sam", "pranav"}, "dev": {"zara", "noor", "tess"}}
+    expected = {"maya": {"leo", "sam", "pranav"}, "dev": {"zara", "noor", "tess", "clara"}}
     for human, pool in expected.items():
         eligible = {m["id"] for m in matches if mutually_interested(people[human], m)}
         assert eligible == pool

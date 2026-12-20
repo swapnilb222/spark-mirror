@@ -159,6 +159,13 @@ def test_groq_json_validate_failed_goes_through_the_parse_path():
     assert turn_call(provider).speech == "Hi, glad you made it."
 
 
+def test_groq_json_validate_failed_without_a_generation_is_retried():
+    rejected = httpx.Response(400, json={"error": {
+        "code": "json_validate_failed", "message": "Failed to validate JSON."}})
+    provider, _ = live_provider([rejected, GOOD_TURN])
+    assert turn_call(provider).speech == "Hi, glad you made it."
+
+
 def test_complete_text_returns_plain_text():
     provider, requests = live_provider(["<think>hmm</think> The rain started at turn 6. "])
     text = asyncio.run(provider.complete_text(call_id="director/turn-06", system="s", messages=[]))
@@ -331,3 +338,47 @@ def test_replay_still_misses_calls_outside_any_branch():
     with pytest.raises(ReplayMissError):
         asyncio.run(replay.complete_json(call_id="a-b/turn-01/a", system="s", messages=[],
                                          schema=TurnOutput))
+
+
+def reply(speech: str) -> str:
+    return json.dumps({"internal_thought": "t", "speech": speech})
+
+
+def replay_speech(replay: ReplayProvider, call_id: str) -> str:
+    return asyncio.run(replay.complete_json(call_id=call_id, system="s", messages=[],
+                                            schema=TurnOutput)).speech
+
+
+def test_replay_falls_back_to_the_longest_common_prefix_of_answers():
+    """Recorded paths 000 and 210; a judge on 21x must stay on 210, one on 1xx on 000."""
+    recorded = {}
+    for path in ("000", "210"):
+        recorded[f"a-b/b{path[0]}/turn-03/a"] = reply(f"c1 {path}")
+        recorded[f"a-b/b{path[:2]}/turn-07/a"] = reply(f"c2 {path}")
+        recorded[f"a-b/b{path}/turn-13/a"] = reply(f"c3 {path}")
+        recorded[f"a-b/b{path}/vote/a"] = json.dumps({"yes": True, "reason": path})
+    replay = ReplayProvider(recorded)
+
+    assert replay_speech(replay, "a-b/b2/turn-03/a") == "c1 210"         # exact
+    assert replay_speech(replay, "a-b/b21/turn-07/a") == "c2 210"        # exact
+    assert replay_speech(replay, "a-b/b212/turn-13/a") == "c3 210"       # prefix "21"
+    assert replay_speech(replay, "a-b/b22/turn-07/a") == "c2 210"        # prefix "2"
+    assert replay_speech(replay, "a-b/b1/turn-03/a") == "c1 000"         # tie: lowest segment
+    assert replay_speech(replay, "a-b/b12/turn-07/a") == "c2 000"        # stays on that path
+    assert replay_speech(replay, "a-b/b122/turn-13/a") == "c3 000"
+    vote = asyncio.run(replay.complete_json(call_id="a-b/b211/vote/a", system="s", messages=[],
+                                            schema=VoteLike))
+    assert vote.reason == "210"
+
+
+class VoteLike(BaseModel):
+    yes: bool
+    reason: str
+
+
+def test_replay_fallback_never_crosses_pairs_or_turns():
+    replay = ReplayProvider({"a-b/b000/turn-13/a": reply("ab"), "a-c/b111/turn-15/a": reply("ac")})
+    with pytest.raises(ReplayMissError):
+        replay_speech(replay, "a-c/b000/turn-13/a")
+    with pytest.raises(ReplayMissError):
+        replay_speech(replay, "a-b/b000/turn-15/a")

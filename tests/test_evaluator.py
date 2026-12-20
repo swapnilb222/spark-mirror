@@ -211,7 +211,8 @@ def test_evaluate_mirror_trap_verdict(cast):
 
 
 def test_evaluate_mutual_yes_unlocks_the_intro(cast):
-    turns = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    # 18 turns, so every friction moment (3, 7, 13) gets its repair in the next two turns.
+    turns = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 9)
     llm = ScriptedLLM({**yes_votes("mp", "maya", "pranav"), "mp/verdict": "A calm, kind match."})
     verdict = run(evaluate(cast["maya"], cast["pranav"], turns, llm, "mp"))
     assert verdict.intro_unlocked and verdict.clash_type is None
@@ -275,3 +276,141 @@ def test_quotes_only_accepts_the_real_numbers():
     assert quotes_only("94% on paper, 30% chemistry.", (94.0, 29.6))
     assert quotes_only("No numbers at all.", (94.0, 30.0))
     assert not quotes_only("A low 16%.", (94.0, 30.0))
+
+
+# ---------------------------------------------------------------- the humans' checkpoints
+
+def checkpoint(number: int, a_valence: float, b_valence: float, a_answer: str = "x",
+               b_answer: str = "y") -> dict:
+    return {"checkpoint": number, "turn": {1: 3, 2: 7, 3: 13, 4: 18}[number], "question": "q",
+            "answers": [
+                {"side": "a", "persona_id": "a", "answer": a_answer, "chip": 0, "source": "human",
+                 "valence": a_valence},
+                {"side": "b", "persona_id": "b", "answer": b_answer, "chip": 0,
+                 "source": "persona", "valence": b_valence}]}
+
+
+def all_checkpoints(c4_a: str = "Yes, I'm curious", c4_b: str = "Yes, I'm curious") -> list[dict]:
+    valence = {"Yes, I'm curious": 1.0, "Maybe, not sure": 0.0, "No, not for me": -1.0}
+    return [checkpoint(1, 0.6, 0.4), checkpoint(2, 0.8, 0.6), checkpoint(3, 1.0, 0.8),
+            checkpoint(4, valence[c4_a], valence[c4_b], c4_a, c4_b)]
+
+
+def test_humans_component_weights_c4_most():
+    from app.evaluator import humans_component
+    assert humans_component(None) is None and humans_component([]) is None
+    # One side: c1-c3 all +1 but c4 a "No" (-1): (1 + 1 + 1 - 3) / 6 = 0 -> 50.
+    only_no = [checkpoint(n, 1.0, 1.0) for n in (1, 2, 3)] + [checkpoint(4, -1.0, -1.0)]
+    assert humans_component(only_no) == 50.0
+    assert humans_component([checkpoint(4, 1.0, 1.0)]) == 100.0
+    assert humans_component([checkpoint(4, 1.0, -1.0)]) == 50.0     # both sides count the same
+
+
+def test_composite_without_humans_keeps_the_research_weights():
+    """Every twin-side weight is the §3f one x0.8, so a date with no checkpoints scores as before."""
+    from app.evaluator import COMPOSITE_WEIGHTS
+    assert abs(sum(COMPOSITE_WEIGHTS.values()) - 1) < 1e-9
+    twin_side = {k: v / 0.8 for k, v in COMPOSITE_WEIGHTS.items() if k != "humans"}
+    assert twin_side == pytest.approx({"signals": 0.60, "responsiveness": 0.15, "reciprocity": 0.10,
+                                       "repair": 0.10, "style": 0.05})
+
+
+def good_date():
+    return date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 9)
+
+
+def test_happy_humans_lift_the_score_and_unhappy_ones_lower_it(cast):
+    from app.evaluator import score_date
+    base = score_date(good_date())[0]
+    happy, _, parts = score_date(good_date(), all_checkpoints())
+    unhappy = score_date(good_date(), all_checkpoints("No, not for me", "No, not for me"))[0]
+    assert parts["humans"] > 80 and unhappy < base < happy
+
+
+def test_a_human_no_at_c4_blocks_the_intro_and_the_summary_says_so(cast):
+    llm = ScriptedLLM({**yes_votes("np", "maya", "pranav"), "np/verdict": "A calm, kind match."})
+    verdict = run(evaluate(cast["maya"], cast["pranav"], good_date(), llm, "np",
+                           checkpoints=all_checkpoints(c4_b="No, not for me")))
+    assert all(v.yes for v in verdict.votes) and not verdict.intro_unlocked
+    assert verdict.summary.startswith("A calm, kind match.")
+    assert 'Pranav said "No, not for me" at the last check-in, so there is no intro' in verdict.summary
+    assert verdict.clash_type is None or verdict.clash_type != "EMERGENT_DEALBREAKER"
+
+
+def test_the_fallback_summary_says_a_human_no_plainly_too(cast):
+    verdict = run(evaluate(cast["maya"], cast["pranav"], good_date(), ScriptedLLM(), "nf",
+                           checkpoints=all_checkpoints(c4_a="No, not for me")))
+    assert not verdict.intro_unlocked
+    assert 'Maya said "No, not for me"' in verdict.summary
+    assert "Intro unlocked" not in verdict.summary
+
+
+def test_both_humans_yes_and_both_twins_yes_unlocks_the_intro(cast):
+    llm = ScriptedLLM({**yes_votes("ok", "maya", "pranav"), "ok/verdict": "A calm, kind match."})
+    verdict = run(evaluate(cast["maya"], cast["pranav"], good_date(), llm, "ok",
+                           checkpoints=all_checkpoints()))
+    assert verdict.intro_unlocked and verdict.summary.endswith("Intro unlocked.")
+    assert verdict.components["humans"] > 80
+
+
+def test_votes_never_see_the_humans_answers(cast):
+    llm = ScriptedLLM({**yes_votes("vh", "maya", "pranav"), "vh/verdict": "Fine."})
+    run(evaluate(cast["maya"], cast["pranav"], good_date(), llm, "vh",
+                 checkpoints=all_checkpoints(c4_a="No, not for me")))
+    vote_calls = [c for c in llm.calls if "/vote/" in c["call_id"]]
+    assert vote_calls and all("No, not for me" not in str(c) for c in vote_calls)
+
+
+# ---------------------------------------------------------------- the Anxiety Spiral
+
+def spiral_date(plan: bool = False) -> list[dict]:
+    """Dev and Clara: both keep apologizing and handing the decision back; nobody proposes a
+    plan at the mix-up (3) or the rain (7); each stress moment cools the date."""
+    lines = {
+        3: "Oh no, sorry. Um, is this okay? I don't want to make a fuss.",
+        4: "Sorry, what do you think we should do? I don't mind, honestly.",
+        5: "Sorry, was that weird? I just froze.",
+        7: "Oh. Rain. Sorry, I didn't plan for this. What would you want to do?",
+        8: "I don't mind, honestly. Is this okay? Sorry.",
+        9: "Let's duck into the bookshop two doors down." if plan else "Sorry. I hope this is okay.",
+    }
+    turns = []
+    for n in range(1, 19):
+        vibe = -0.3 if n in (4, 5, 8, 9) else 0.2
+        turns.append({"turn": n, "speaker": "dev" if n % 2 else "clara",
+                      "speech": lines.get(n, "That's lovely, tell me more about that."),
+                      "private": out([], vibe)})
+    return turns
+
+
+def test_anxiety_spiral_when_both_wait_to_be_reassured(cast):
+    turns = spiral_date()
+    assert classify_clash(cast["dev"], cast["clara"], turns, 45, mutual_yes=False) == "ANXIETY_SPIRAL"
+
+
+def test_no_spiral_once_someone_makes_a_plan_at_both_stress_moments(cast):
+    turns = spiral_date(plan=True)
+    turns[3]["speech"] = "I'll ask him to bring our order, no problem."     # a plan at the mix-up
+    assert classify_clash(cast["dev"], cast["clara"], turns, 45, mutual_yes=False) != "ANXIETY_SPIRAL"
+
+
+def test_no_spiral_when_only_one_side_seeks_reassurance(cast):
+    turns = spiral_date()
+    for t in turns:
+        if t["speaker"] == "clara":
+            t["speech"] = "That's lovely, tell me more about that."
+    assert classify_clash(cast["dev"], cast["clara"], turns, 45, mutual_yes=False) != "ANXIETY_SPIRAL"
+
+
+def test_no_spiral_label_on_a_date_that_went_well(cast):
+    assert classify_clash(cast["dev"], cast["clara"], spiral_date(), 75, mutual_yes=True) is None
+
+
+def test_spiral_verdict_explains_itself(cast):
+    llm = ScriptedLLM({"dc/vote/dev": {"yes": False, "reason": "Nobody decided anything."},
+                       "dc/vote/clara": {"yes": False, "reason": "I felt anxious the whole time."},
+                       "dc/verdict": "Warm, but stuck."})
+    verdict = run(evaluate(cast["dev"], cast["clara"], spiral_date(), llm, "dc",
+                           checkpoints=all_checkpoints("Maybe, not sure", "Maybe, not sure")))
+    assert verdict.clash_type == "ANXIETY_SPIRAL" and not verdict.intro_unlocked
+    assert verdict.metrics["plan_rate"] == 0 and verdict.metrics["reassurance_min"] >= 2

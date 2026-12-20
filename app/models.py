@@ -145,7 +145,8 @@ class GuardrailEvent(BaseModel):
 
 class DirectorEvent(BaseModel):
     turn: int
-    kind: Literal["cafe_mixup", "rainstorm"]
+    # Three scenes: café (mix-up), a walk (rainstorm), somewhere quiet (a deeper moment).
+    kind: Literal["cafe_mixup", "rainstorm", "quiet_moment", "scene_change"]
     text: str
 
 
@@ -162,7 +163,10 @@ class Evidence(BaseModel):
     why: str
 
 
-ClashType = Literal["MIRROR_TRAP", "PACING_MISMATCH", "EMERGENT_DEALBREAKER", "CHAMELEON"]
+# ANXIETY_SPIRAL: two people whose traits look complementary (both warm, both curious) but who,
+# under stress, each wait to be reassured and nobody makes a plan: only an interaction shows it.
+ClashType = Literal["MIRROR_TRAP", "PACING_MISMATCH", "EMERGENT_DEALBREAKER", "CHAMELEON",
+                    "ANXIETY_SPIRAL"]
 
 
 class Verdict(BaseModel):
@@ -183,6 +187,6 @@ class Verdict(BaseModel):
 class DateEvent(BaseModel):
     """One Server-Sent Event on a date stream. See CLAUDE.md > Contracts for payloads."""
     type: Literal["status", "handshake", "director", "turn", "guardrail", "pause", "resume",
-                  "vote", "verdict", "reveal", "error"]   # reveal: after a mutual yes only
+                  "checkpoint", "vote", "verdict", "reveal", "error"]   # reveal: mutual yes only
     date_id: str
     payload: dict

@@ -1,4 +1,10 @@
-"""Everything a twin reads: its system prompt, the scene, scripted friction and the human relay.
+"""Everything a twin reads: its system prompt, the scenes, scripted friction and the checkpoints.
+
+The date has three scenes over 18 turns (café 1-6, a walk in the rain 7-12, somewhere quiet
+13-18) and four human checkpoints. Why it is this long: desire is largely pair-specific and
+cannot be predicted from pre-date traits (Joel, Eastwick & Finkel 2017; docs/research.md §2.1),
+so the date has to give the interaction room to show what the traits can't, and real humans on
+both sides get a say at the moments that matter.
 
 Three rules shape this file:
 - A twin is built from the persona's *twin* (how they act), never the *paper* profile (what they
@@ -16,7 +22,7 @@ from dataclasses import dataclass
 
 from app.models import DirectorEvent, Persona
 
-DATE_TURNS = 12
+DATE_TURNS = 18
 
 # One line per tag, from docs/research.md §3b, phrased for the twin whose turn it is. The emitter
 # rule matters: responsiveness is felt by the receiver, not judged by the speaker (Huang et al.
@@ -73,6 +79,7 @@ Rules:
    <private_note> tags is guidance only you can see: let it shape what you do, never quote it.
    <date_stage> says what this part of a first date is usually for, with optional ideas: use at
    most one, reworded in your own voice, or none. Your character always wins over the stage.
+   <earlier> is your own shortened memory of the earlier scenes of this date.
 8. "speech" is only words said out loud (to your date, or to the staff when they are at your
    table). No stage directions, no asterisks, no emojis.
 
@@ -143,8 +150,9 @@ def twin_system_prompt(persona: Persona, partner_name: str) -> str:
         f"{persona.city}). You go on a first date on {persona.name}'s behalf; "
         f"{persona.name} does not see it live. Be {persona.name} as they actually behave, "
         f"not as they would describe themselves.\n\n"
-        f"The scene: a first date at a small café with {partner_name}. You have never seen "
-        f"their profile: you know only what {partner_name} says and does in front of you."
+        f"The scene: a first date with {partner_name}. It starts at a small café and the "
+        f"evening goes on from there. You have never seen their profile: you know only what "
+        f"{partner_name} says and does in front of you."
     )
     return "\n\n".join([intro, _who_you_are(persona), RULES, _reply_format()])
 
@@ -177,15 +185,19 @@ class Stage:
     moves: tuple[str, ...] = ()    # things a person might naturally say; the twin may use one
 
 
-# Aron et al. (1997) escalation with Sprecher et al. (2013) turn-taking: arrive -> café mix-up
-# (repair) -> recover and open up -> rainstorm (a bid for a joint plan) -> go deeper -> reflect ->
-# goodbye. One entry per turn, because A speaks on odd turns and B on even ones: each twin gets
-# its own moves, so the two never read out the same question. Moves are §3a's bank, worded for a
-# café. The friction turns (3, 4 and 6) offer no moves at all: how each twin first handles the
-# waiter and the rain IS the signal, so it must come from the persona alone (Leo jokes, Zara
-# snaps, Pranav fixes, Noor plans). Live, a "you handled that well" move offered at turn 4 turned
-# Leo's laugh-it-off beat into a compliment, so the debrief moves wait until turn 5 and 7.
+# Aron et al. (1997) escalation with Sprecher et al. (2013) turn-taking, stretched over three
+# scenes: arrive -> café mix-up (repair) -> recover and open up -> rain (a bid for a joint plan)
+# -> walk and go deeper -> the quiet moment (vulnerability met or missed) -> reflect -> goodbye.
+# One entry per turn, because A speaks on odd turns and B on even ones: each twin gets its own
+# moves, so the two never read out the same question. Moves are §3a's bank, worded for the scene.
+#
+# The friction turns (3-4 mix-up, 7-8 rain, 13-14 quiet moment) offer no moves at all: how each
+# twin first handles the waiter, the rain and an opening to be personal IS the signal, so it must
+# come from the persona alone (Leo jokes, Zara snaps, Pranav fixes, Noor plans, Clara waits).
+# Live, a "you handled that well" move offered right after the mix-up turned Leo's laugh-it-off
+# beat into a compliment, so debrief moves wait until the turn after each friction pair.
 STAGES: dict[int, Stage] = {
+    # Scene 1: the café
     1: Stage("Arrive", "Settle in: something light about the place or your day, and one small "
              "thing about you.",
              ("Okay, important question: what are you having? I always panic and order the "
@@ -204,32 +216,48 @@ STAGES: dict[int, Stage] = {
              ("You handled that well. Are you always this calm when things go sideways? "
               "(only if you mean it)",
               "Wait, go back to what you said about ... How did that start?")),
-    6: Stage("The rain", "You are stuck under the awning together and nothing is decided. How "
+    6: Stage("Recover and open up", "React to what they just shared first, then share "
+             "something real of your own: a story, or what you care about.",
+             ("What did you want to be when you were a kid, and how far off are you?",)),
+    # Scene 2: the walk, and the rain
+    7: Stage("The rain", "You are stuck under an awning together and nothing is decided. How "
              "you handle it is up to you."),
-    7: Stage("Go deeper", "First answer what your date suggested about the rain (or didn't), "
-             "honestly: go along, change it, or push back. Then let the talk get more personal.",
-             ("Okay, two options: make a run for it or become regulars here. What's your call? "
-              "(if nothing is settled yet)",
+    8: Stage("The rain", "It is still pouring. Respond to what your date said or suggested "
+             "(or didn't), your way: go along, change it, push back, or wait."),
+    9: Stage("Walk and talk", "First settle honestly what happened with the rain plan, or that "
+             "there wasn't one. Then let the talk get more personal.",
+             ("Okay, two options: make a run for it or become regulars under this awning. "
+              "What's your call? (if nothing is settled yet)",
               "Is this the worst weather you've been stuck in, or do you have a better disaster "
               "story?")),
-    8: Stage("Go deeper", "Values and the things that shaped you. Share as much as you ask.",
-             ("Was there a moment when something in your life changed direction?",
-              "Who's the person you call when something good happens? What makes them that "
-              "person?")),
-    9: Stage("Go deeper", "Stay with what matters to each of you. Share as much as you ask.",
-             ("What's something you used to believe strongly and changed your mind about?",
-              "What does a really good day look like for you, start to finish?")),
+    10: Stage("Go deeper", "Values and the things that shaped you. Share as much as you ask.",
+              ("Was there a moment when something in your life changed direction?",
+               "Who's the person you call when something good happens? What makes them that "
+               "person?")),
+    11: Stage("Go deeper", "Stay with what matters to each of you. Share as much as you ask.",
+              ("What's something you used to believe strongly and changed your mind about?",
+               "What does a really good day look like for you, start to finish?")),
+    12: Stage("Go deeper", "Answer what they asked or shared, honestly, before anything new.",
+              ("If you could wake up tomorrow with one new quality or ability, what would you "
+               "pick?",)),
+    # Scene 3: somewhere quiet
+    13: Stage("The quiet moment", "It is quiet now. If something real wants to be said, say it "
+              "your way, or make room for your date to; how open you are is your character's "
+              "call."),
+    14: Stage("The quiet moment", "Respond to what your date just shared or asked, in your own "
+              "way: lean in, share back, or keep it light. That choice is yours."),
     # Aron's last set ends with telling the partner what you like about them [secondary]. Kept
     # honest on purpose: a twin that didn't enjoy the date must not gush, or the clash disappears.
-    10: Stage("Reflect", "Tell your date one true thing you noticed about them today. Honest, "
+    15: Stage("Reflect", "Tell your date one true thing you noticed about them tonight. Honest, "
               "not flattering: if little impressed you, keep it small and polite.",
               ("Can I tell you what I've noticed about you? And you have to tell me one about me.",)),
-    # Each twin's last line: A speaks turn 11, B turn 12. Don't mention "the app" here: twins
+    16: Stage("Reflect", "Answer what they noticed, and say one honest thing you noticed about "
+              "them. Not flattering if you didn't feel it."),
+    # Each twin's last line: A speaks turn 17, B turn 18. Don't mention "the app" here: twins
     # echo it ("I'll leave the rest to the app").
-    11: Stage("Goodbye", "This is your last line. Answer what they just said (and, if you like, "
-              "say one honest thing you noticed about them), then say goodbye in character, "
-              "without making plans to meet again."),
-    12: Stage("Goodbye", "This is your last line. Say goodbye in character, without making "
+    17: Stage("Goodbye", "This is your last line. Answer what they just said, then say goodbye "
+              "in character, without making plans to meet again."),
+    18: Stage("Goodbye", "This is your last line. Say goodbye in character, without making "
               "plans to meet again."),
 }
 
@@ -244,7 +272,29 @@ def stage_hint(turn: int) -> str:
     return f"<date_stage>{hint}</date_stage>"
 
 
-# ---------------------------------------------------------------- director events (friction)
+# ---------------------------------------------------------------- scenes and director events
+
+@dataclass(frozen=True)
+class Scene:
+    title: str          # used as the heading of the twin's compressed memory of this scene
+    text: str           # narrated when the scene starts (not for the café: see opening_scene)
+
+
+# Scene changes are director events too, so the UI and the curtain can show where the date is.
+SCENES: dict[int, Scene] = {
+    1: Scene("At the café", ""),
+    7: Scene("The walk", "You pay and step outside for a walk along the river. The street is "
+             "busy, the air smells of rain, and the sky is getting darker by the minute."),
+    13: Scene("Somewhere quiet", "The rain eases. You end up in a small second-hand bookshop "
+              "with a reading corner at the back: an old sofa, a lamp, nobody else around. It "
+              "is warm, and the city noise is gone."),
+}
+
+
+def scene_of(turn: int) -> int:
+    """The first turn of the scene that `turn` belongs to (1, 7 or 13)."""
+    return max(start for start in SCENES if start <= turn)
+
 
 @dataclass(frozen=True)
 class Friction:
@@ -253,11 +303,14 @@ class Friction:
     # Told only to the twin who speaks right after the event. Without it the second twin often
     # just answers its date and the moment passes; the friction must reach both of them.
     follow_up: str
+    memo: str = ""      # what happened, in a few words, for the twin's memory of the scene
 
 
 # Each event frames a research moment without saying how to react (§3a): the mix-up is a repair
 # opportunity and a test of how you treat staff (Gottman et al. 1998, contempt and repair); the
-# rain is a bid for a joint plan, taken up or turned away from (Driver & Gottman 2004).
+# rain is a bid for a joint plan, taken up or turned away from (Driver & Gottman 2004); the
+# quiet moment is an opening for disclosure, and the test is whether it is met with
+# responsiveness (Reis & Shaver 1988; Kardas et al. 2022: strangers welcome depth).
 DIRECTOR_SCRIPT: dict[int, Friction] = {
     3: Friction(
         "cafe_mixup",
@@ -267,21 +320,40 @@ DIRECTOR_SCRIPT: dict[int, Friction] = {
         "down, goes red, apologizes, and waits at the table to hear what you want to do. For a "
         "second, nobody quite knows what to say.",
         "The waiter is still standing at your table with the wrong tray, looking at you now, "
-        "waiting for you to say something to him."),
-    6: Friction(
+        "waiting for you to say something to him.",
+        "The waiter brought the wrong order."),
+    7: Friction(
         "rainstorm",
-        "The sky opens: a sudden, heavy downpour. You had planned to walk somewhere after "
-        "coffee, but now you are both stuck under the café's narrow awning with no umbrella. "
-        "Whatever happens next, the two of you have to decide it.",
-        "The rain is still hammering the awning. Nothing has been decided yet."),
+        "The sky opens: a sudden, heavy downpour. You are far from the café with no umbrella, "
+        "squeezed together under a narrow shop awning. Nothing about the rest of the evening is "
+        "decided; whatever happens next, the two of you have to decide it.",
+        "The rain is still hammering the awning. Nothing has been decided yet.",
+        "A downpour caught you both outside with no umbrella."),
+    13: Friction(
+        "quiet_moment",
+        "In the quiet, the talk slows down. It is the kind of moment where people say something "
+        "they don't usually say on a first date: something that mattered to them, or still "
+        "does. Whether you go there, and how you meet it if your date does, is up to you.",
+        "It is still quiet in the corner. Your date has just spoken; how much of yourself you "
+        "bring to your answer is up to you.",
+        "A quiet moment, room to say something personal."),
 }
 
 
-def director_event(turn: int) -> DirectorEvent | None:
+def director_events(turn: int) -> list[DirectorEvent]:
+    """Everything the director narrates before `turn`: a scene change first, then friction."""
+    events = []
+    if turn in SCENES and turn != 1:
+        events.append(DirectorEvent(turn=turn, kind="scene_change", text=SCENES[turn].text))
     friction = DIRECTOR_SCRIPT.get(turn)
-    if friction is None:
-        return None
-    return DirectorEvent(turn=turn, kind=friction.kind, text=friction.text)
+    if friction:
+        events.append(DirectorEvent(turn=turn, kind=friction.kind, text=friction.text))
+    return events
+
+
+def friction_memo(event: DirectorEvent) -> str | None:
+    friction = DIRECTOR_SCRIPT.get(event.turn)
+    return f"({friction.memo})" if friction and friction.kind == event.kind else None
 
 
 def follow_up(turn: int) -> str | None:
@@ -294,75 +366,175 @@ def scene(event: DirectorEvent) -> str:
     return f"<scene>{event.text}</scene>"
 
 
-# ---------------------------------------------------------------- the human relay
+# ---------------------------------------------------------------- the human checkpoints
 
 @dataclass(frozen=True)
-class Relay:
-    """A disguised question the companion asks the human mid-date. Each chip is one recorded
-    branch; `keywords[i]` maps free text (or the twin's stress response) onto chip i."""
+class Checkpoint:
+    """A question the companion asks each human during (or right after) the date.
+
+    c1-c3 are casual and disguised, so the human answers as themselves rather than "for the
+    date"; each chip is one recorded branch and steers that side's twin from its next turn.
+    c4 is direct and steers nothing: it is the human's own read, which feeds the decision.
+
+    `valences[i]` (-1..+1) is how much chip i turns toward the shared moment (Driver & Gottman
+    2004, bids: engaging with it together is positive, withdrawing or deflecting is negative);
+    for c4 it is the human's yes / maybe / no. `keywords[i]` maps free text, or the persona's
+    own words (from `persona_fields`), onto chip i.
+    """
+    number: int
+    turn: int                              # fires before this turn is spoken (c4: after it)
     question: str
     chips: tuple[str, ...]
+    valences: tuple[float, ...]
     keywords: tuple[tuple[str, ...], ...]
+    persona_fields: tuple[str, ...] = ("stress_response", "conflict_style")
+    steers: bool = True
+    exact: tuple[tuple[str, int], ...] = ()   # one-word answers keywords can't safely match
 
 
-RELAYS: dict[str, Relay] = {
-    "cafe_mixup": Relay(
+CHECKPOINTS: tuple[Checkpoint, ...] = (
+    Checkpoint(
+        1, 3,
         question="Random one: if a restaurant messes up your order, what do you usually do?",
         chips=("Ask them to fix it, politely", "Laugh it off", "Let it go, not worth it"),
+        # A calm fix and a shared joke are both repair attempts (Gottman et al. 1998);
+        # letting it go repairs nothing but turns away from no one either.
+        valences=(0.6, 0.4, 0.0),
         keywords=(
             ("fix", "ask", "polite", "remake", "sort", "plan", "control", "complain",
              "speak up", "tell them", "send it back", "serious"),
             ("laugh", "joke", "funny", "light", "humor", "humour", "tease", "fun"),
             ("let it go", "not worth", "eat it", "whatever", "avoid", "ignore", "apolog",
              "go along", "goes along", "relax", "nothing"),
-        ),
-    ),
-    "rainstorm": Relay(
+        )),
+    Checkpoint(
+        2, 7,
         question="Quick one: caught in the rain with no umbrella. What's your move?",
         chips=("Find somewhere dry and make a plan", "Run for it, it's fun", "Wait it out, no rush"),
+        # Proposing a joint plan or a playful dash both take up the bid; waiting leaves it open.
+        valences=(0.8, 0.6, -0.2),
         keywords=(
-            ("plan", "dry", "shelter", "inside", "find", "next step", "control", "reassur"),
+            ("plan", "dry", "shelter", "inside", "find", "next step", "control"),
             ("run", "fun", "dance", "adventur", "spontan", "light", "laugh"),
             ("wait", "no rush", "patient", "calm", "whatever", "go along", "goes along", "avoid"),
         ),
-    ),
-}
+        # Trait names too: "truly adventurous" says more about the rain than Zara's stress line.
+        persona_fields=("stress_response", "conflict_style", "traits")),
+    Checkpoint(
+        3, 13,
+        question="Random thought: when someone you've just met tells you something personal, "
+                 "what's your first instinct?",
+        chips=("Ask them more about it", "Share something of my own back", "Lighten the mood a bit"),
+        # Follow-ups (Huang et al. 2017) and matched disclosure (Sprecher et al. 2013) meet the
+        # moment; lightening it is the passive response that reads as turning away (Gable 2004).
+        valences=(1.0, 0.8, -0.4),
+        keywords=(
+            ("ask", "curious", "question", "tell me", "more", "listen", "follow"),
+            ("share", "open up", "my own", "relate", "story", "honest", "same"),
+            ("lighten", "joke", "laugh", "light", "change the subject", "subject", "teas",
+             "deflect", "avoid", "awkward"),
+        ),
+        persona_fields=("pacing", "humor", "conflict_style", "traits")),
+    Checkpoint(
+        4, DATE_TURNS,
+        question="After tonight, would you want to meet them?",
+        chips=("Yes, I'm curious", "Maybe, not sure", "No, not for me"),
+        valences=(1.0, 0.0, -1.0),
+        keywords=(
+            ("yes", "yeah", "curious", "definitely", "would love", "of course"),  # not "sure"
+            ("maybe", "not sure", "unsure", "don't know", "dunno", "perhaps", "kind of"),
+            ("not for me", "nope", "nah", "no thanks", "rather not", "pass", "never"),
+        ),
+        persona_fields=(),
+        steers=False,
+        exact=(("yes", 0), ("y", 0), ("maybe", 1), ("no", 2), ("n", 2))),
+)
+FINAL_CHECKPOINT = CHECKPOINTS[-1]
+HUMAN_NO = FINAL_CHECKPOINT.chips[2]        # a human's "No" at c4 blocks the intro
 
-# The relay fires at this director event, before the demo human's twin replies to it.
-RELAY_EVENT = "cafe_mixup"
+# c4 has no persona line to read: a person with no human present (or a human who doesn't answer
+# in time) answers from how their twin felt the date went, i.e. their own running chemistry
+# (actor perception: Joel et al. 2020). Neutral (50) reads as "maybe".
+FEEL_YES, FEEL_MAYBE = 60.0, 45.0
 
 
-def _keyword_scores(text: str, relay: Relay) -> list[int]:
+def checkpoint_before(turn: int) -> Checkpoint | None:
+    """The checkpoint that pauses the date just before `turn` is spoken (c1-c3)."""
+    return next((cp for cp in CHECKPOINTS if cp.steers and cp.turn == turn), None)
+
+
+def _keyword_scores(text: str, cp: Checkpoint) -> list[int]:
     # Keywords match at the start of a word, so stems work ("apolog") but "fun" stays out of
     # "refund" and "run" out of "brunch".
     lowered = text.lower()
     return [sum(bool(re.search(rf"\b{re.escape(word)}", lowered)) for word in words)
-            for words in relay.keywords]
+            for words in cp.keywords]
 
 
-def chip_for_persona(relay: Relay, persona: Persona) -> int:
-    """The chip the twin would pick on its own, from its stress response and conflict style.
-    Used when the human doesn't answer in time. Ties and no-signal fall to the first chip."""
-    scores = _keyword_scores(f"{persona.twin.stress_response}; {persona.twin.conflict_style}", relay)
+def _persona_text(cp: Checkpoint, persona: Persona) -> str:
+    parts = []
+    for name in cp.persona_fields:
+        if name == "traits":
+            parts += [t.name for t in persona.twin.traits]
+        else:
+            parts.append(getattr(persona.twin, name))
+    return "; ".join(parts)
+
+
+def chip_for_persona(cp: Checkpoint, persona: Persona, feel: float | None = None) -> int:
+    """The chip this person would pick with no human answering: from their own twin's words
+    (c1-c3) or from how their twin felt the date went (c4, `feel` = 0..100 running chemistry of
+    their side). Ties and no-signal fall to the first chip."""
+    if not cp.steers:
+        feel = 50.0 if feel is None else feel
+        return 0 if feel >= FEEL_YES else 1 if feel >= FEEL_MAYBE else 2
+    scores = _keyword_scores(_persona_text(cp, persona), cp)
     return scores.index(max(scores))
 
 
-def chip_for_answer(relay: Relay, answer: str, persona: Persona) -> int:
-    """Map a human's reply (a chip or free text) to a branch index."""
+def chip_for_answer(cp: Checkpoint, answer: str, persona: Persona,
+                    feel: float | None = None) -> int:
+    """Map a human's reply (a chip or free text) to a chip index."""
     normalized = answer.strip().lower()
-    for index, chip in enumerate(relay.chips):
+    for index, chip in enumerate(cp.chips):
         if normalized == chip.lower():
             return index
-    scores = _keyword_scores(normalized, relay)
+    bare = normalized.strip(" .!?")
+    for word, index in cp.exact:
+        if bare == word:
+            return index
+    scores = _keyword_scores(normalized, cp)
     if max(scores) == 0:
-        return chip_for_persona(relay, persona)
+        return chip_for_persona(cp, persona, feel)
     return scores.index(max(scores))
 
 
-def relay_guidance(persona: Persona, relay: Relay, answer: str) -> str:
+def relay_guidance(persona: Persona, cp: Checkpoint, answer: str) -> str:
     """Private guidance for the twin. The raw answer is included so a live LLM reads the human's
     own words; replay mode selects the branch by chip index instead."""
     clean = answer.replace("<", "(").replace(">", ")")
-    return (f"<private_note>Your companion just asked {persona.name}: \"{relay.question}\" "
+    return (f"<private_note>Your companion just asked {persona.name}: \"{cp.question}\" "
             f"{persona.name} answered: \"{clean}\". Let that shape how you handle what is "
-            f"happening right now, in your own voice.</private_note>")
+            f"happening now and next, in your own voice.</private_note>")
+
+
+# ---------------------------------------------------------------- memory of earlier scenes
+
+MEMORY_LINE_CHARS = 150    # each remembered line is cut to about this length
+
+
+def shorten(text: str, limit: int = MEMORY_LINE_CHARS) -> str:
+    """Cut at a word boundary, deterministically (no LLM call: replay must stay exact)."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
+def scene_memory(title: str, lines: list[str]) -> str:
+    """One finished scene as the twin remembers it: a heading and its short lines."""
+    return f"{title}:\n" + "\n".join(f"- {line}" for line in lines)
+
+
+def earlier(memories: list[str]) -> str:
+    return "<earlier>\n" + "\n".join(memories) + "\n</earlier>"

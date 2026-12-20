@@ -129,6 +129,49 @@ button.profile-card:hover {
   45% { transform: scale(1.12); }
 }
 
+/* The last checkpoint ("would you want to meet them?") is the one decision that is fully yours. */
+.checkpoint-final {
+  border: 2px solid #f9a8d4 !important;
+  background:
+    radial-gradient(500px 200px at 100% 0%, rgba(244, 114, 182, 0.18), transparent 70%),
+    #fff !important;
+  box-shadow: 0 22px 48px -22px rgba(225, 29, 72, 0.55);
+}
+
+/* Three-scene stepper on a date card: done · now · next. */
+.scene-step {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  border: 1px solid #fde4ec;
+  color: #a8a29e;
+  background: #fff;
+}
+.scene-done { color: #9d174d; background: #fce7f3; border-color: #fbcfe8; }
+.scene-now  { color: #fff; background: linear-gradient(135deg, #f472b6, #e11d48); border-color: transparent; font-weight: 600; }
+
+.checkpoint-num {
+  flex-shrink: 0;
+  width: 1.1rem; height: 1.1rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #fff;
+  background: #f472b6;
+}
+
+/* The reveal: the mystery avatar gives way to a real face. */
+.reveal-in { animation: reveal-in 0.9s ease-out both; }
+@keyframes reveal-in {
+  from { filter: blur(8px) saturate(0.3); scale: 0.85; }   /* `scale`, not transform: keeps Tailwind rotations */
+  to   { filter: none; scale: 1; }
+}
+
 /* Mode badge tones (set from JS). */
 .badge-amber   { background: #fef3c7; color: #92400e; }
 .badge-emerald { background: #d1fae5; color: #065f46; }
@@ -172,7 +215,7 @@ button.profile-card:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .match-heart, .pulse-dot, .pop-in, .fade-in, .typing span { animation: none; }
+  .match-heart, .pulse-dot, .pop-in, .fade-in, .typing span, .reveal-in { animation: none; }
 }
 
 /* ---------------------------------------------------------------- curtain side (control room) */

@@ -2,6 +2,7 @@
 
     python -m app.cli date maya leo
     python -m app.cli date maya leo --answer 1 --turns 4        # cheap check of the café mix-up
+    python -m app.cli date dev clara --answer 2,0,auto,2        # one answer per checkpoint
     MODE=live python -m app.cli date maya leo --record maya     # live run, saved for replay
 
 Speech is printed plainly; everything the partner never sees (thoughts, tags, chemistry) is
@@ -19,7 +20,7 @@ from app.llm import RECORDINGS_DIR, Recorder, get_llm
 from app.matcher import paper_score
 from app.models import DateEvent, Persona
 from app.orchestrator import run_date
-from app.prompts import DATE_TURNS
+from app.prompts import CHECKPOINTS, DATE_TURNS
 
 USE_COLOR = sys.stdout.isatty() and not os.getenv("NO_COLOR")
 
@@ -63,6 +64,8 @@ def show_turn(p: dict) -> str:
 
 
 def show_director(p: dict) -> str:
+    if p["kind"] == "scene_change":
+        return bold(style(f"\n=== new scene (turn {p['turn']}): {p['text']}", "35"))
     return style(f"\n*** {p['kind']}: {p['text']}", "33")
 
 
@@ -73,11 +76,18 @@ def show_guardrail(p: dict) -> str:
 
 def show_pause(p: dict) -> str:
     chips = "  ".join(f"[{i}] {chip}" for i, chip in enumerate(p["chips"]))
-    return style(f"\n|| paused for the human ({p['deadline_s']:.0f}s): {p['question']}\n   {chips}", "36")
+    return style(f"\n|| checkpoint {p['checkpoint']}, paused for the human ({p['deadline_s']:.0f}s): "
+                 f"{p['question']}\n   {chips}", "36")
 
 
 def show_resume(p: dict) -> str:
-    return style(f">> resumed: \"{p['answer']}\" ({p['source']}, branch b{p['chip']})", "36")
+    return style(f">> resumed: \"{p['answer']}\" ({p['source']}, chip {p['chip']})", "36")
+
+
+def show_checkpoint(p: dict) -> str:
+    lines = [f"   {a['side']} {a['persona_id']}: \"{a['answer']}\" ({a['source']}, "
+             f"valence {a['valence']:+.1f})" for a in p["answers"]]
+    return style("\n".join([f"-- checkpoint {p['checkpoint']} answers:", *lines]), "36")
 
 
 def show_vote(p: dict) -> str:
@@ -89,6 +99,9 @@ def show_verdict(p: dict) -> str:
                   f" | clash: {p['clash_type'] or '-'} | intro unlocked: {p['intro_unlocked']}"),
              p["summary"]]
     lines += [dim(f"  t{e['turn']} {e['speaker']}: \"{e['quote']}\" ({e['why']})") for e in p["evidence"]]
+    parts = " · ".join(f"{k} {v:.0f}" for k, v in p.get("components", {}).items())
+    if parts:
+        lines.append(dim(f"  components: {parts}"))
     return "\n".join(lines)
 
 
@@ -99,7 +112,8 @@ def show_error(p: dict) -> str:
 PRINTERS = {
     "status": show_status, "handshake": show_handshake, "turn": show_turn,
     "director": show_director, "guardrail": show_guardrail, "pause": show_pause,
-    "resume": show_resume, "vote": show_vote, "verdict": show_verdict, "error": show_error,
+    "resume": show_resume, "checkpoint": show_checkpoint, "vote": show_vote,
+    "verdict": show_verdict, "error": show_error,
 }
 
 
@@ -111,16 +125,35 @@ class Printer:
 
     async def __call__(self, event: DateEvent) -> None:
         self.failed |= event.type == "error"
-        line = PRINTERS[event.type](event.payload)
+        printer = PRINTERS.get(event.type)
+        line = printer(event.payload) if printer else None
         if line:
             print(line, flush=True)
 
 
 # ---------------------------------------------------------------- the command
 
-def scripted_answer(choice: str):
-    """The relay callback: a fixed chip index, or 'auto' to let the twin fall back to itself."""
+CHOICES = ("0", "1", "2", "auto")
+
+
+def parse_answers(value: str) -> list[str]:
+    """'1' (every checkpoint) or '2,0,auto,2' (one per checkpoint, in order)."""
+    answers = [v.strip() for v in value.split(",")]
+    if not 1 <= len(answers) <= len(CHECKPOINTS) or any(a not in CHOICES for a in answers):
+        raise argparse.ArgumentTypeError(
+            f"use one of {'|'.join(CHOICES)}, or up to {len(CHECKPOINTS)} of them comma-separated")
+    return answers
+
+
+def scripted_answer(choices: list[str]):
+    """The checkpoint callback: a fixed chip index per checkpoint (the last one repeats), or
+    'auto' to let the twin's own persona answer."""
+    asked = 0
+
     async def ask_human(date_id: str, question: str, chips: list[str], timeout_s: float):
+        nonlocal asked
+        choice = choices[min(asked, len(choices) - 1)]
+        asked += 1
         if choice == "auto":
             return "", "timeout"
         return chips[int(choice)], "human"
@@ -160,8 +193,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     date = commands.add_parser("date", help="run one date between two personas")
     date.add_argument("a", help="the demo human, e.g. maya")
     date.add_argument("b", help="the match, e.g. leo")
-    date.add_argument("--answer", choices=["0", "1", "2", "auto"], default="auto",
-                      help="relay chip the human picks (auto = no answer, twin falls back)")
+    date.add_argument("--answer", type=parse_answers, default=["auto"], metavar="0|1|2|auto[,...]",
+                      help="chip the human picks at each checkpoint, e.g. 2,0,auto,2 "
+                           "(auto = no answer: the persona answers)")
     date.add_argument("--turns", type=int, default=DATE_TURNS, choices=range(1, DATE_TURNS + 1),
                       metavar=f"1..{DATE_TURNS}", help="stop early (no verdict) to tune cheaply")
     date.add_argument("--record", metavar="NAME", help=f"save the run to {RECORDINGS_DIR.name}/NAME.json")

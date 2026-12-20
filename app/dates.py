@@ -1,4 +1,5 @@
-"""Dates in flight: runs them in the background, keeps their events, saves them, answers relays.
+"""Dates in flight: runs them in the background, keeps their events, saves them, and delivers the
+human's answer at each of the four checkpoints (one pause at a time per date).
 
 Every event a date emits is kept in memory, so a browser that connects late (or reconnects)
 replays the date from the start, and saved to SQLite, so a paused date's checkpoint is real
@@ -149,6 +150,7 @@ class DateHub:
                 " VALUES (?, ?, ?, ?, ?)",
                 (date_id, p["turn"], p["question"], json.dumps(p["chips"]), deadline.isoformat()))
         elif event.type == "resume":
+            # One row per date, replaced at each pause: it holds the checkpoint in progress.
             self.db.execute("UPDATE checkpoints SET answer = ? WHERE session_id = ?",
                             (p["answer"], date_id))
         elif event.type == "verdict":

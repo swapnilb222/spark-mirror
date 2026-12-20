@@ -567,6 +567,81 @@
           "be liked"
         ]
       }
+    },
+    {
+      "id": "clara",
+      "role": "match",
+      "name": "Clara",
+      "age": 30,
+      "job": "Pediatric speech therapist",
+      "city": "Dublin",
+      "gender": "woman",
+      "interested_in": [
+        "man"
+      ],
+      "facts": {
+        "smokes": false,
+        "wants_long_term": true,
+        "drinks_heavily": false,
+        "rude_to_staff": false
+      },
+      "dealbreakers": [],
+      "paper": {
+        "headline": "Warm, curious, always up for a long conversation",
+        "self_traits": [
+          "warm",
+          "curious",
+          "thoughtful",
+          "gentle"
+        ],
+        "values": [
+          "kindness",
+          "family",
+          "honesty"
+        ],
+        "interests": [
+          "travel",
+          "cooking",
+          "podcasts",
+          "books"
+        ]
+      },
+      "twin": {
+        "traits": [
+          {
+            "name": "warm and reassuring",
+            "evidence": "Hey, no, that wasn't weird at all. I'm really glad you told me.",
+            "confidence": 0.85
+          },
+          {
+            "name": "curious, asks real questions",
+            "evidence": "Wait, how did that feel? Tell me more.",
+            "confidence": 0.8
+          },
+          {
+            "name": "seeks reassurance",
+            "evidence": "Sorry, is this okay? I never know if I'm talking too much.",
+            "confidence": 0.8
+          },
+          {
+            "name": "freezes when things go wrong",
+            "evidence": "Oh no. Okay. Um... what do you think we should do?",
+            "confidence": 0.75
+          }
+        ],
+        "pacing": "slow, long, thoughtful replies",
+        "humor": "warm, self-deprecating",
+        "conflict_style": "apologizes, defers, waits for the other person to decide",
+        "stress_response": "freezes and hands the decision back with a question; waits to be told it's okay; never the one who decides",
+        "voice_anchors": [
+          "Sorry, is this okay?",
+          "Oh no. Um... what do you think we should do?"
+        ],
+        "private_goals": [
+          "feel safe enough to stop apologizing",
+          "find someone gentle who asks real questions"
+        ]
+      }
     }
   ]
 }

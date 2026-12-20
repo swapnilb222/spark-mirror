@@ -350,23 +350,34 @@
           <div>
             <h1 class="font-display text-3xl font-bold">Your matches</h1>
             <p class="text-stone-500 mt-1">Ranked by your profile, the way every dating app does it. Anywhere in the world.</p>
+            <p class="mt-3 inline-flex items-center gap-2 rounded-full bg-white border border-pink-100 px-4 py-1.5 text-sm text-stone-600 shadow-sm">
+              <span aria-hidden="true">🔒</span> Nobody sees names until both of you say yes. Not you, not them.
+            </p>
 
             <ol class="mt-6 space-y-4">
               <template x-for="(match, i) in rankedMatches" :key="match.persona_id">
                 <li class="card p-4" :class="match.status === 'blocked_handshake' ? 'opacity-60' : ''">
                   <div class="flex items-center gap-4">
                     <div class="relative shrink-0">
-                      <img :src="avatarUrl(match.persona_id)" :alt="`Illustrated portrait of ${match.name}`"
+                      <!-- no portrait before a mutual yes: the opaque id always draws the mystery avatar -->
+                      <img :src="avatarUrl(match.revealedId ?? match.persona_id)"
+                           :alt="match.revealedId ? `Illustrated portrait of ${match.name}` : 'Hidden until you both say yes'"
                            class="w-20 h-20 rounded-2xl object-cover shadow-sm" :class="match.status === 'blocked_handshake' ? 'grayscale' : ''">
                       <span class="absolute -top-2 -left-2 w-6 h-6 rounded-full bg-white shadow text-xs font-semibold text-stone-500 flex items-center justify-center" x-text="i + 1"></span>
                     </div>
                     <div class="flex-1 min-w-0">
-                      <p class="font-display text-2xl font-bold leading-tight" x-text="nameAge(match)"></p>
-                      <p x-show="profileLine(match)" class="text-sm text-stone-500" x-text="profileLine(match)"></p>
+                      <p class="font-display text-2xl font-bold leading-tight">
+                        <span x-text="nameAge(match)"></span>
+                        <span x-show="match.age_band && !match.revealedId" class="text-base font-medium text-stone-400" x-text="`· ${match.age_band}`"></span>
+                      </p>
+                      <p x-show="match.headline" class="mt-0.5 text-stone-600">
+                        <span class="prompt-label !text-[0.65rem]">In their words</span>
+                        <span class="ml-1 font-serif italic" x-text="`“${match.headline}”`"></span>
+                      </p>
                       <div class="mt-1.5 flex flex-wrap gap-1.5">
                         <span x-show="match.pick === 'paper'" class="pill bg-stone-800 text-white">📄 Your profile's pick</span>
                         <span x-show="match.pick === 'twin'" class="pill bg-pink-500 text-white">🪞 Your twin's pick</span>
-                        <span x-show="match.status === 'blocked_handshake'" class="pill bg-rose-50 text-rose-700" x-text="`🚫 Blocked by handshake · ${match.reason}`"></span>
+                        <span x-show="match.status === 'blocked_handshake'" class="pill bg-rose-50 text-rose-700" x-text="`🚫 ${match.reason ?? 'Blocked by the handshake'}`"></span>
                       </div>
                     </div>
                     <div class="text-right">
@@ -407,7 +418,7 @@
             </div>
 
             <div class="mt-8 card p-5 flex items-center justify-between gap-4 !bg-gradient-to-r !from-white !to-blush-100">
-              <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. You won't see either date.</p>
+              <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. Your companion checks in with you along the way; you read a date only if you both say yes.</p>
               <button @click="sendOnDates()" :disabled="busy || !datesPossible" class="btn-primary btn-lg shrink-0">
                 <span x-text="busy ? 'Arranging…' : sendButtonLabel"></span>
               </button>
@@ -419,35 +430,51 @@
         <template x-if="screen === 'dates'">
           <div>
             <h1 class="font-display text-3xl font-bold" x-text="datesHeadline"></h1>
-            <p class="text-stone-500 mt-1">You don't see the conversations. That's the point.</p>
+            <p class="text-stone-500 mt-1">You don't see the conversations, and nobody sees your name. If you both say yes, you'll get to read it.</p>
 
-            <!-- relay: the companion asks a disguised question while a date is paused -->
-            <template x-for="lane in relayCards" :key="'relay-' + lane.id">
-              <div class="mt-6 card p-5 !border-pink-200 !bg-gradient-to-br !from-white !to-blush-100 fade-in">
+            <!-- checkpoints: the companion checks in while a date is paused (4 per date) -->
+            <template x-for="lane in relayCards" :key="'relay-' + lane.id + '-' + (lane.pause?.checkpoint ?? lane.pause?.question)">
+              <div class="mt-6 card p-5 fade-in"
+                   :class="isFinalCheckpoint(lane) ? 'checkpoint-final' : '!border-pink-200 !bg-gradient-to-br !from-white !to-blush-100'">
                 <div class="flex items-center gap-2.5">
                   <span class="companion-dot">✦</span>
-                  <span class="font-medium">Your companion</span>
+                  <div class="leading-tight">
+                    <p class="font-medium">Your companion</p>
+                    <p class="text-xs uppercase tracking-wider text-pink-500" x-text="checkpointHeading(lane.pause)"></p>
+                  </div>
                   <span x-show="!lane.pause?.sent" class="ml-auto font-mono text-sm" :class="secondsLeft(lane) <= 5 ? 'text-rose-600' : 'text-pink-600'"
                         x-text="`${secondsLeft(lane)}s`"></span>
                 </div>
-                <p class="mt-3 text-lg leading-snug" x-text="lane.pause?.question"></p>
+
+                <!-- the final checkpoint is about one person: say which date, by alias only -->
+                <div x-show="isFinalCheckpoint(lane)" class="mt-4 flex items-center gap-3">
+                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="Hidden until you both say yes" class="w-14 h-14 rounded-2xl ring-2 ring-white shadow-sm">
+                  <div>
+                    <p class="text-sm text-stone-500">About your date with</p>
+                    <p class="font-display text-xl font-bold leading-tight" x-text="lane.partner.name"></p>
+                    <p class="text-xs text-stone-500" x-text="maskedLine(lane.partner, lane.pick)"></p>
+                  </div>
+                </div>
+
+                <p class="mt-3 leading-snug" :class="isFinalCheckpoint(lane) ? 'font-display text-2xl font-bold' : 'text-lg'" x-text="lane.pause?.question"></p>
+                <p x-show="isFinalCheckpoint(lane)" class="mt-1 text-sm text-stone-500">Your twin votes too. An intro needs both twins' yes, and neither of you saying no.</p>
 
                 <div x-show="!lane.pause?.sent">
                   <div class="mt-3 flex flex-wrap gap-2">
                     <template x-for="chip in lane.pause?.chips ?? []" :key="chip">
                       <button @click="answerRelay(lane, chip)"
                               class="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 hover:border-pink-300 transition shadow-sm"
+                              :class="isFinalCheckpoint(lane) ? 'text-base font-medium' : ''"
                               x-text="chip"></button>
                     </template>
                   </div>
-                  <form class="mt-3 flex gap-2" @submit.prevent="answerRelay(lane, relayDrafts[lane.id])">
+                  <!-- free text only mid-date; the last question is a direct yes / maybe / no -->
+                  <form x-show="!isFinalCheckpoint(lane)" class="mt-3 flex gap-2" @submit.prevent="answerRelay(lane, relayDrafts[lane.id])">
                     <input type="text" x-model="relayDrafts[lane.id]" :maxlength="MAX_RELAY_TEXT" placeholder="…or say it in your own words"
                            class="flex-1 rounded-full border border-pink-200 bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-pink-300">
                     <button type="submit" :disabled="!(relayDrafts[lane.id] ?? '').trim()" class="btn-primary disabled:opacity-40">Send</button>
                   </form>
                 </div>
-                <p x-show="lane.pause?.sent && lane.pause?.answer" class="mt-3 text-sm text-pink-700" x-text="`Got it: “${lane.pause?.answer}”`"></p>
-                <p x-show="lane.pause?.sent && !lane.pause?.answer" class="mt-3 text-sm text-stone-500">No worries, your twin will go with what it already knows about you.</p>
               </div>
             </template>
 
@@ -455,17 +482,18 @@
             <div class="mt-6 grid gap-5" :class="splitView || lanes.length === 1 ? 'grid-cols-1' : 'md:grid-cols-2'">
               <template x-for="lane in lanes" :key="lane.id">
                 <div class="card p-5">
-                  <!-- who's on this date: your twin + the partner, as overlapping avatars -->
+                  <!-- who's on this date: your twin + the partner (a mystery avatar until a reveal) -->
                   <div class="flex items-center gap-3">
                     <div class="flex -space-x-3 shrink-0">
                       <img :src="avatarUrl(human.id, 'face')" :alt="`${human.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm">
-                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" :alt="`${lane.partner.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm">
+                      <img :src="avatarUrl(lane.partner.id, 'face')" :alt="lane.partner.revealed ? `${lane.partner.name}'s twin` : 'Hidden until you both say yes'"
+                           class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm" :class="lane.partner.revealed ? 'reveal-in' : ''">
                     </div>
                     <div class="flex-1 min-w-0">
                       <p class="font-display text-xl font-bold leading-tight" x-text="`You × ${nameAge(lane.partner)}`"></p>
                       <p class="text-sm text-stone-500 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full" :style="`background: ${lane.color}`"></span>
-                        <span x-text="[lane.partner.city, PICK_LABELS[lane.pick]].filter(Boolean).join(' · ')"></span>
+                        <span class="w-2 h-2 rounded-full shrink-0" :style="`background: ${lane.color}`"></span>
+                        <span class="truncate" x-text="lane.partner.revealed ? [profileLine(lane.partner), PICK_LABELS[lane.pick]].filter(Boolean).join(' · ') : maskedLine(lane.partner, lane.pick)"></span>
                       </p>
                     </div>
                     <div class="text-right">
@@ -474,8 +502,17 @@
                     </div>
                   </div>
 
+                  <!-- during the date: progress only, never the conversation -->
                   <div x-show="!lane.verdict" class="mt-4">
-                    <p class="text-sm" :class="lane.state === 'awaiting_human' ? 'text-pink-700 font-medium' : 'text-stone-600'">
+                    <div class="grid grid-cols-3 gap-1.5" aria-label="Scenes">
+                      <template x-for="scene in SCENES" :key="scene.key">
+                        <div class="scene-step" :class="'scene-' + sceneState(lane, scene)">
+                          <span x-text="scene.icon"></span>
+                          <span class="truncate" x-text="scene.label"></span>
+                        </div>
+                      </template>
+                    </div>
+                    <p class="mt-3 text-sm" :class="lane.state === 'awaiting_human' ? 'text-pink-700 font-medium' : 'text-stone-600'">
                       <span x-show="lane.state === 'running'" class="inline-block w-2 h-2 rounded-full bg-emerald-500 pulse-dot mr-1"></span>
                       <span x-text="laneStatusText(lane)"></span>
                     </p>
@@ -484,18 +521,36 @@
                     </div>
                   </div>
 
+                  <!-- your check-ins so far (your side only; their human's answers stay private) -->
+                  <div x-show="lane.checkpoints.length" class="mt-3">
+                    <p class="text-xs uppercase tracking-wider text-stone-400" x-text="`Your check-ins · ${lane.checkpoints.length} of ${TOTAL_CHECKPOINTS}`"></p>
+                    <ul class="mt-1.5 space-y-1 text-sm">
+                      <template x-for="cp in myCheckpointAnswers(lane)" :key="cp.checkpoint">
+                        <li class="flex items-baseline gap-2">
+                          <span class="checkpoint-num" x-text="cp.checkpoint"></span>
+                          <span class="text-stone-400 shrink-0" x-text="CHECKPOINT_LABELS[cp.checkpoint] ?? ''"></span>
+                          <span x-show="cp.source !== 'timeout'" class="text-stone-700 truncate" x-text="`“${cp.answer}”`"></span>
+                          <span x-show="cp.source === 'timeout'" class="text-stone-400 italic">no answer, your twin used what it knows</span>
+                        </li>
+                      </template>
+                    </ul>
+                  </div>
+
                   <!-- verdict -->
                   <template x-if="lane.verdict">
                     <div class="mt-4 fade-in">
-                      <!-- mutual yes: the "It's a match" moment -->
+                      <!-- mutual yes: the reveal moment -->
                       <div x-show="lane.verdict.intro_unlocked" class="match-moment pop-in">
                         <div class="flex items-center justify-center">
                           <img :src="avatarUrl(human.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow -rotate-6">
                           <span class="match-heart">♥</span>
-                          <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow rotate-6">
+                          <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow rotate-6"
+                               :class="lane.partner.revealed ? 'reveal-in' : ''">
                         </div>
-                        <p class="mt-2 font-display text-2xl font-extrabold text-white text-center">It's a match ✨</p>
-                        <p class="text-center text-white/90 text-sm">Both twins said yes · <strong>Intro unlocked</strong></p>
+                        <p class="mt-2 font-display text-2xl font-extrabold text-white text-center"
+                           x-text="lane.partner.revealed ? `It's a match ✨ Meet ${lane.partner.name}` : `It's a match ✨`"></p>
+                        <p x-show="lane.partner.revealed" class="text-center text-white/90 text-sm" x-text="[nameAge(lane.partner), profileLine(lane.partner)].filter(Boolean).join(' · ')"></p>
+                        <p x-show="!lane.partner.revealed" class="text-center text-white/90 text-sm">Both said yes · revealing who it is…</p>
                         <p class="mt-1 text-center text-white/85 text-sm">
                           <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
                           <span class="mx-1">→</span>
@@ -503,39 +558,64 @@
                         </p>
                       </div>
 
-                      <!-- no mutual yes: gentle, and it says why -->
-                      <div x-show="!lane.verdict.intro_unlocked" class="rounded-3xl bg-stone-50 border border-stone-200 px-5 py-4">
-                        <p class="font-display text-lg font-bold text-stone-800">Not this one, and here's why</p>
-                        <p class="text-sm text-stone-600 mt-0.5">
-                          <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
-                          <span class="mx-1">→</span>
-                          <strong x-text="`${roundScore(lane.verdict.chemistry_score)}% chemistry`"></strong>
-                        </p>
-                      </div>
+                      <template x-if="lane.verdict.intro_unlocked">
+                        <div>
+                          <p class="mt-3 text-sm text-stone-700" x-text="unmask(lane, lane.verdict.summary)"></p>
+                          <button @click="toggleTranscript(lane)" class="mt-3 w-full rounded-full border border-pink-200 bg-white px-4 py-2 text-sm font-medium text-pink-700 hover:bg-pink-50">
+                            <span x-text="lane.showTranscript ? 'Hide the date ▴' : `Read your twins' date ▾`"></span>
+                          </button>
+                          <ol x-show="lane.showTranscript" class="mt-3 space-y-2 max-h-[28rem] overflow-y-auto pr-1">
+                            <template x-for="line in transcript(lane)" :key="line.key">
+                              <li>
+                                <p x-show="line.scene" class="mt-2 mb-1 text-xs uppercase tracking-wider text-pink-400" x-text="line.scene ? `${line.scene.icon} ${line.scene.label}` : ''"></p>
+                                <p x-show="line.kind === 'director'" class="text-xs italic text-stone-400 text-center" x-text="`${line.icon} ${line.text}`"></p>
+                                <div x-show="line.kind === 'turn'" class="flex" :class="line.mine ? 'justify-end' : 'justify-start'">
+                                  <p class="max-w-[85%] px-3.5 py-2 rounded-2xl text-sm leading-relaxed"
+                                     :class="line.mine ? 'bubble-me rounded-br-md' : 'bg-blush-50 border border-pink-100 text-stone-800 rounded-bl-md'">
+                                    <span class="block text-[11px] opacity-75" x-text="`${line.speaker}'s twin · turn ${line.turn}`"></span>
+                                    <span x-text="line.text"></span>
+                                  </p>
+                                </div>
+                              </li>
+                            </template>
+                          </ol>
+                        </div>
+                      </template>
 
-                      <div x-show="lane.verdict.clash_type" class="mt-3">
-                        <span class="pill bg-amber-100 text-amber-900 font-medium" x-text="CLASH_LABELS[lane.verdict.clash_type] ?? lane.verdict.clash_type"></span>
-                        <span class="text-sm text-stone-500 ml-1" x-text="CLASH_EXPLAINERS[lane.verdict.clash_type] ?? ''"></span>
-                      </div>
-                      <p class="mt-3 text-sm text-stone-700" x-text="lane.verdict.summary"></p>
-
-                      <ul class="mt-3 space-y-1 text-sm">
-                        <template x-for="vote in lane.verdict.votes ?? []" :key="vote.persona_id">
-                          <li>
-                            <span :class="vote.yes ? 'text-emerald-600' : 'text-rose-600'" x-text="vote.yes ? '✓' : '✗'"></span>
-                            <strong x-text="`${nameOf(lane, vote.persona_id)}’s twin`"></strong><span class="text-stone-600" x-text="`: ${vote.reason}`"></span>
-                          </li>
-                        </template>
-                      </ul>
-
-                      <div class="mt-3 space-y-2">
-                        <template x-for="item in lane.verdict.evidence ?? []" :key="item.turn + item.quote">
-                          <blockquote class="border-l-2 border-pink-300 pl-3 text-sm">
-                            <p class="font-serif italic" x-text="`“${item.quote}”`"></p>
-                            <p class="text-stone-500" x-text="`Turn ${item.turn}, ${nameOf(lane, item.speaker)} · ${item.why}`"></p>
-                          </blockquote>
-                        </template>
-                      </div>
+                      <!-- no intro: your twin's side only. Never the other person's words or vote. -->
+                      <template x-if="!lane.verdict.intro_unlocked">
+                        <div>
+                          <div class="rounded-3xl bg-stone-50 border border-stone-200 px-5 py-4">
+                            <p class="font-display text-lg font-bold text-stone-800">Not this one, and here's why</p>
+                            <p class="text-sm text-stone-600 mt-0.5">
+                              <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
+                              <span class="mx-1">→</span>
+                              <strong x-text="`${roundScore(lane.verdict.chemistry_score)}% chemistry`"></strong>
+                            </p>
+                            <p x-show="myReflection(lane)?.iSaidNo" class="text-sm text-stone-700 mt-1">You said you'd rather not meet. That call is always yours.</p>
+                            <p class="text-xs text-stone-500 mt-1">They stay anonymous, and so do you. Their side of the date is theirs.</p>
+                          </div>
+                          <div x-show="lane.verdict.clash_type" class="mt-3">
+                            <span class="pill bg-amber-100 text-amber-900 font-medium" x-text="CLASH_LABELS[lane.verdict.clash_type] ?? lane.verdict.clash_type"></span>
+                            <span class="text-sm text-stone-500 ml-1" x-text="CLASH_EXPLAINERS[lane.verdict.clash_type] ?? ''"></span>
+                          </div>
+                          <div x-show="myReflection(lane)?.vote" class="mt-3 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-3">
+                            <p class="text-xs uppercase tracking-wider text-pink-500">Your twin's reflection</p>
+                            <p class="mt-1 text-sm text-stone-700">
+                              <span :class="myReflection(lane)?.vote?.yes ? 'text-emerald-600' : 'text-rose-600'" x-text="myReflection(lane)?.vote?.yes ? '✓ would go again · ' : '✗ not for me · '"></span>
+                              <span class="font-serif italic" x-text="`“${myReflection(lane)?.vote?.reason ?? ''}”`"></span>
+                            </p>
+                          </div>
+                          <div class="mt-3 space-y-2">
+                            <template x-for="item in myReflection(lane)?.evidence ?? []" :key="item.turn + item.quote">
+                              <blockquote class="border-l-2 border-pink-300 pl-3 text-sm">
+                                <p class="font-serif italic" x-text="`“${item.quote}”`"></p>
+                                <p class="text-stone-500" x-text="`Your twin, turn ${item.turn} · ${item.why}`"></p>
+                              </blockquote>
+                            </template>
+                          </div>
+                        </div>
+                      </template>
                     </div>
                   </template>
 
@@ -565,6 +645,8 @@
               </template>
             </h1>
             <p class="mt-4 text-lg text-stone-600" x-text="finalSummary.subline"></p>
+            <p x-show="finalSummary.traitNote" class="mt-2 inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-4 py-1.5 text-sm text-amber-900"
+               x-text="'⚡ ' + finalSummary.traitNote"></p>
 
             <!-- the intro first: it's the reason anyone opens a dating app -->
             <template x-for="lane in finalSummary.intros" :key="'intro' + lane.id">
@@ -572,10 +654,12 @@
                 <div class="flex items-center justify-center">
                   <img :src="avatarUrl(human.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg -rotate-6">
                   <span class="match-heart match-heart-lg">♥</span>
-                  <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg rotate-6">
+                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg rotate-6">
                 </div>
                 <p class="mt-3 font-display text-3xl font-extrabold text-white text-center" x-text="`You and ${lane.partner.name} can meet`"></p>
-                <p class="text-white/90 mt-1 text-center">Both twins said yes. From here it's just two humans, as themselves.</p>
+                <p x-show="lane.partner.revealed" class="text-white/90 mt-1 text-center font-medium" x-text="[nameAge(lane.partner), profileLine(lane.partner)].filter(Boolean).join(' · ')"></p>
+                <p x-show="lane.partner.headline" class="mt-1 text-center font-serif italic text-white/90" x-text="`“${lane.partner.headline}”`"></p>
+                <p class="text-white/90 mt-2 text-center">Both twins said yes, and neither of you said no. From here it's just two humans, as themselves.</p>
                 <p class="mt-3 text-center"><span class="pill bg-white text-pink-600 font-semibold">✨ Intro unlocked</span></p>
               </div>
             </template>
@@ -587,7 +671,7 @@
                   <template x-for="(lane, i) in finalSummary.byPaper" :key="'p' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
-                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-9 h-9 rounded-full">
+                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
                       <span class="font-display text-xl font-bold" x-text="roundScore(lane.verdict.paper_score) + '%'"></span>
@@ -601,7 +685,7 @@
                   <template x-for="(lane, i) in finalSummary.byChemistry" :key="'c' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
-                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-9 h-9 rounded-full">
+                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
                       <span x-show="lane.verdict.intro_unlocked" class="pill bg-pink-50 text-pink-700 text-xs">match ✨</span>
@@ -632,6 +716,10 @@
         <span class="text-xs text-slate-500">what the humans never see</span>
         <span class="ml-auto text-[11px] text-slate-500">speech = public · 🧠 = private</span>
       </div>
+      <p class="px-5 py-1.5 border-b border-slate-800 bg-amber-500/10 text-[11px] text-amber-200">
+        ⚠ Demo only: in the real app nobody sees this. You'd only read the date after a mutual yes.
+        Names stay masked here too.
+      </p>
 
       <div class="px-5 pt-3 pb-2 border-b border-slate-800 flex gap-4">
         <div class="flex-1 min-w-0">
@@ -672,8 +760,8 @@
             <div class="px-3 py-2 border-b border-slate-800 flex items-center gap-2 text-xs">
               <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
               <!-- same illustrated face as the product side, so the two views visibly describe one date -->
-              <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-5 h-5 rounded-full ring-1 ring-slate-700">
-              <span class="text-slate-100 font-semibold" x-text="lane.partner.name.toUpperCase()"></span>
+              <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-5 h-5 rounded-full ring-1 ring-slate-700">
+              <span class="text-slate-100 font-semibold whitespace-nowrap" x-text="lane.partner.name.toUpperCase()"></span>
               <span class="text-slate-500 whitespace-nowrap" x-text="(PICK_LABELS[lane.pick] ?? '').toLowerCase()"></span>
               <span class="ml-auto px-1.5 py-0.5 rounded"
                     :class="{
@@ -681,7 +769,7 @@
                       'bg-amber-500/20 text-amber-300': lane.state === 'awaiting_human',
                       'bg-slate-700/50 text-slate-400': lane.state === 'done' || lane.state === 'waiting',
                     }"
-                    x-text="lane.state === 'awaiting_human' ? (lane.pause?.sent ? '⏸ RESUMING…' : `⏸ WAITING ON HUMAN ${secondsLeft(lane)}s`)
+                    x-text="lane.state === 'awaiting_human' ? (lane.pause?.sent ? '⏸ RESUMING…' : `⏸ ASKING ${secondsLeft(lane)}s`)
                           : lane.state === 'running' ? `● LIVE T${lane.turn}/${TOTAL_TURNS}`
                           : lane.state.toUpperCase()"></span>
               <span class="text-slate-400" x-text="lane.chemistry == null ? '' : `chem ${roundScore(lane.chemistry)}`"></span>
@@ -706,7 +794,7 @@
                   <!-- director -->
                   <template x-if="item.type === 'director'">
                     <div class="rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2">
-                      <p class="text-[11px] tracking-wider text-amber-400" x-text="`${DIRECTOR_ICONS[item.payload.kind] ?? '🎬'} DIRECTOR · T${item.payload.turn} · ${String(item.payload.kind).replace('_', ' ')}`"></p>
+                      <p class="text-[11px] tracking-wider text-amber-400" x-text="`${DIRECTOR_ICONS[item.payload.kind] ?? '🎬'} DIRECTOR · T${item.payload.turn} · ${String(item.payload.kind).replaceAll('_', ' ')}`"></p>
                       <p class="text-amber-100/90 font-sans" x-text="item.payload.text"></p>
                     </div>
                   </template>
@@ -741,10 +829,11 @@
                     </div>
                   </template>
 
-                  <!-- relay pause / resume -->
+                  <!-- checkpoint: pause / resume, then both humans' answers -->
                   <template x-if="item.type === 'pause'">
                     <div class="rounded border border-amber-500/60 bg-amber-500/10 px-3 py-2">
-                      <p class="text-[11px] tracking-wider text-amber-300" x-text="`⏸ RELAY · T${item.payload.turn} · date suspended, asking ${human?.name ?? 'the human'}`"></p>
+                      <p class="text-[11px] tracking-wider text-amber-300"
+                         x-text="`⏸ ${item.payload.checkpoint ? `CHECKPOINT ${item.payload.checkpoint}/${TOTAL_CHECKPOINTS}` : 'RELAY'} · T${item.payload.turn} · date suspended, asking ${human?.name ?? 'the human'}`"></p>
                       <p class="text-amber-50 font-sans" x-text="`“${item.payload.question}”`"></p>
                       <p class="text-[11px] text-amber-200/70 mt-0.5" x-text="'chips: ' + (item.payload.chips ?? []).join(' | ')"></p>
                     </div>
@@ -754,6 +843,25 @@
                       <p class="text-[11px] tracking-wider text-emerald-300"
                          x-text="`▶ RESUMED · ${item.payload.source === 'human' ? 'answer from the human' : 'timeout, stored persona used'}${item.payload.chip ? ' · branch: ' + item.payload.chip : ''}`"></p>
                       <p x-show="item.payload.answer" class="text-emerald-50 font-sans" x-text="`“${item.payload.answer}”`"></p>
+                    </div>
+                  </template>
+                  <template x-if="item.type === 'checkpoint'">
+                    <div class="rounded border border-sky-700/50 bg-sky-950/30 px-3 py-2">
+                      <p class="text-[11px] tracking-wider text-sky-300"
+                         x-text="`✦ CHECKPOINT ${item.payload.checkpoint}/${TOTAL_CHECKPOINTS} · BOTH HUMANS · ${(CHECKPOINT_LABELS[item.payload.checkpoint] ?? '').toUpperCase()}`"></p>
+                      <template x-for="ans in item.payload.answers ?? []" :key="ans.side">
+                        <p class="mt-0.5 flex items-baseline gap-1.5">
+                          <span class="w-24 shrink-0 whitespace-nowrap text-slate-500" x-text="ans.side === 'a' ? 'you' : 'their human'"></span>
+                          <span class="font-sans text-slate-100" x-text="ans.source === 'timeout' ? '(no answer)' : `“${ans.answer}”`"></span>
+                          <span class="tag" :class="'tag-' + valenceTone(ans.valence)" x-text="sourceLabel(ans.source)"></span>
+                        </p>
+                      </template>
+                    </div>
+                  </template>
+                  <template x-if="item.type === 'reveal'">
+                    <div class="rounded border border-pink-500/60 bg-pink-500/10 px-3 py-2">
+                      <p class="text-[11px] tracking-wider text-pink-300">✨ REVEAL · mutual yes, so the server unmasks one person</p>
+                      <p class="font-sans text-slate-100" x-text="`${lane.partner.alias} is ${item.payload.name}${item.payload.city ? ', ' + item.payload.city : ''}`"></p>
                     </div>
                   </template>
 

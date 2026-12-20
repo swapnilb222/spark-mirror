@@ -94,7 +94,8 @@ def test_maya_pool_statuses(cast):
     assert {k for k, v in c.items() if v.status == "eligible"} == {"leo", "pranav"}
     assert c["sam"].status == "blocked_handshake"
     assert c["sam"].reason == "Dealbreaker: Smoking"
-    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"zara", "noor", "tess"}
+    assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {
+        "zara", "noor", "tess", "clara"}
 
 
 def test_maya_paper_picks_leo_twin_picks_pranav(cast):
@@ -123,15 +124,29 @@ def test_ranking_is_paper_desc_with_filtered_last(cast):
 
 def test_dev_pool_statuses(cast):
     c = ranked(cast, "dev")
-    assert {k for k, v in c.items() if v.status == "eligible"} == {"zara", "noor", "tess"}
+    assert {k for k, v in c.items() if v.status == "eligible"} == {"zara", "noor", "tess", "clara"}
     assert {k for k, v in c.items() if v.status == "filtered_preferences"} == {"leo", "pranav", "sam"}
 
 
-def test_dev_twin_picks_noor_and_tess_is_the_chameleon(cast):
+def test_dev_twin_picks_clara_and_tess_is_the_chameleon(cast):
+    """The proof case: Clara's traits fit Dev's best (even above Noor's), yet both wait to be
+    reassured under stress, which only the date can show (Anxiety Spiral)."""
     c = ranked(cast, "dev")
     assert c["noor"].paper_score < c["zara"].paper_score
+    assert c["clara"].paper_score < c["zara"].paper_score
     assert c["tess"].paper_score >= 75 and c["tess"].twin_score < 40
-    assert c["noor"].twin_score == max(v.twin_score for v in c.values() if v.twin_score is not None)
+    top = max(v.twin_score for v in c.values() if v.twin_score is not None)
+    assert c["clara"].twin_score == top and c["clara"].twin_score > c["noor"].twin_score
+
+
+def test_clara_looks_complementary_to_dev_on_every_twin_rule(cast):
+    score, reasons = twin_fit(cast["dev"], cast["clara"])
+    assert score >= 90 and all(r.startswith("+") for r in reasons)
+    assert any("Clara gives it" in r for r in reasons)          # reassurance, as Noor
+    assert any("same conversational pace" in r for r in reasons)
+    clara = extract_features(cast["clara"])
+    assert {"offers_reassurance", "needs_reassurance", "curious"} <= clara.flags
+    assert "plans_ahead" not in clara.flags                        # she never makes the plan
 
 
 def tess_outscores_zara_on_paper() -> bool:
@@ -143,7 +158,7 @@ def tess_outscores_zara_on_paper() -> bool:
                    reason="data: Tess's paper overlaps Dev's at least as much as Zara's on every "
                           "field; needs the Tess persona edit proposed to the lead")
 def test_dev_paper_picks_zara(cast):
-    assert pick_dates(rank_matches(cast["dev"], list(cast.values()))) == ("zara", "noor")
+    assert pick_dates(rank_matches(cast["dev"], list(cast.values()))) == ("zara", "clara")
 
 
 # ---------------------------------------------------------------- pick_dates edge cases

@@ -129,9 +129,15 @@ NEED_MEETS_HABIT: tuple[tuple[str, str, int, str], ...] = (
 )
 MIRROR_PENALTY = -25        # a mirror offers nothing stable to fit with
 # Both sides have the feature: (points, explanation).
+# "needs_reassurance" is the similarity-attraction rule any trait matcher would carry: two people
+# who name the same emotional need feel like a fit on paper. It is kept on purpose, because it is
+# exactly what a trait table cannot see past: if both wait to be reassured, who makes the plan
+# when the rain starts? Only the date shows it (Dev x Clara: top twin fit, Anxiety Spiral; and
+# research §2.2: perceived, not actual, similarity predicts liking once people interact).
 SHARED_FEATURES: dict[str, tuple[int, str]] = {
     "fixes_problems": (12, "both repair problems instead of joking past them (repair)"),
     "curious": (8, "both ask real questions (follow-ups build liking)"),
+    "needs_reassurance": (6, "both value reassurance (similar emotional needs)"),
 }
 SHARED_HUMOR_POINTS = 8
 SAME_PACE_POINTS, PACE_CLASH_POINTS = 8, -15            # pace gap 0 vs gap >= 2

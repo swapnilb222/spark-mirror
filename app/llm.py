@@ -5,8 +5,9 @@
 - ReplayProvider answers from saved recordings, so the app runs with no API key.
 
 Every call carries a deterministic `call_id` such as "maya-leo/turn-03/maya" so a live run can be
-recorded and replayed exactly. After a relay answer, the orchestrator appends a branch suffix,
-e.g. "maya-leo/b1/turn-04/leo".
+recorded and replayed exactly. After each steering checkpoint the orchestrator adds the human's
+chip to a branch segment: "maya-leo/b1/turn-04/leo", then "maya-leo/b12/turn-08/leo", then
+"maya-leo/b120/turn-14/leo".
 
 Providers only differ in how they fetch a *raw* reply string (`_raw_completion`). Parsing,
 validation, the retry-on-bad-JSON and the fallback live in `BaseProvider`, so a recorded reply is
@@ -375,9 +376,11 @@ class LiveProvider(BaseProvider):
     def _failed_generation_or_raise(self, response: httpx.Response) -> str:
         error = _error_body(response)
         # Groq rejects JSON-mode output that is not valid JSON but returns what the model wrote:
-        # hand that to the normal parse/retry/fallback path instead of failing the call.
-        if error.get("code") == "json_validate_failed" and error.get("failed_generation"):
-            return error["failed_generation"]
+        # hand that to the normal parse/retry/fallback path instead of failing the call. Live on
+        # gpt-oss-20b the rejection sometimes carries no generation at all; an empty reply still
+        # earns the one retry, rather than ending the whole date on a single bad sample.
+        if error.get("code") == "json_validate_failed":
+            return error.get("failed_generation") or ""
         raise LLMUnavailableError(f"HTTP {response.status_code}: "
                                   f"{error.get('message') or response.text[:300]}")
 
@@ -443,6 +446,14 @@ class ReplayProvider(BaseProvider):
 
     def __init__(self, recordings: dict[str, str]):
         self.recordings = recordings
+        # (pair, call suffix) -> every branch segment recorded for it, e.g. ("maya-leo",
+        # "turn-08/leo") -> ["00", "12"]. Built once: the fallback looks here on every miss.
+        self._branches: dict[tuple[str, str], list[str]] = {}
+        for call_id in recordings:
+            match = _BRANCHED.match(call_id)
+            if match:
+                key = (match["pair"], match["rest"])
+                self._branches.setdefault(key, []).append(match["seg"])
 
     @classmethod
     def load(cls, source: Path | str = RECORDINGS_DIR) -> "ReplayProvider":
@@ -465,18 +476,22 @@ class ReplayProvider(BaseProvider):
         raise ReplayMissError(self._miss_message(call_id))
 
     def _branch_candidates(self, call_id: str) -> list[str]:
-        """The call itself, then the same call on other relay branches (b0, b1, ...).
+        """The call itself, then the same call on the recorded branch closest to it.
 
-        A judge may pick an answer whose branch was never recorded (the free tier limits how
-        many we can record). The date then follows the first recorded branch rather than
-        stopping. Branches are only ever saved complete, and every call of a date tries them
-        in the same order, so the fallback stays on one coherent branch.
+        A judge may pick answers whose path was never recorded (the free tier limits how many
+        we can record). The date then follows the recorded path that shares the longest prefix
+        of answers with theirs (ties: the lowest segment), rather than stopping. Every call
+        of a date ranks the same way, and paths are saved complete, so once the date has left
+        the judge's path it stays on one coherent recorded path.
         """
-        match = _BRANCH.search(call_id)
+        match = _BRANCHED.match(call_id)
         if not match:
             return [call_id]
-        others = [f"/b{i}/" for i in range(10) if f"/b{i}/" != match.group(0)]
-        return [call_id] + [call_id.replace(match.group(0), b, 1) for b in others]
+        wanted, pair, rest = match["seg"], match["pair"], match["rest"]
+        recorded = self._branches.get((pair, rest), [])
+        ranked = sorted(recorded, key=lambda seg: (-_common_prefix(seg, wanted),
+                                                   abs(len(seg) - len(wanted)), seg))
+        return [call_id] + [f"{pair}/b{seg}/{rest}" for seg in ranked if seg != wanted]
 
     def _miss_message(self, call_id: str) -> str:
         if not self.recordings:
@@ -489,7 +504,15 @@ class ReplayProvider(BaseProvider):
                 f"{hint}")
 
 
-_BRANCH = re.compile(r"/b\d/")
+# "<pair>/b<digits>/<rest>", e.g. "dev-clara/b220/vote/dev" -> pair, seg "220", rest "vote/dev".
+_BRANCHED = re.compile(r"^(?P<pair>[^/]+)/b(?P<seg>\d+)/(?P<rest>.+)$")
+
+
+def _common_prefix(a: str, b: str) -> int:
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return n
 
 
 def _read_recording(path: Path) -> dict[str, str]:

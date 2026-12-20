@@ -35,7 +35,8 @@ def test_reciprocity_rewards_matched_deep_shares():
     assert reciprocity([3, 3])[0] > 0.99
     assert reciprocity([3, 0])[0] < 0.01
     assert reciprocity([0, 0, 0])[0] == 0.0          # nobody went deep
-    assert reciprocity([0, 0, 1, 1, 1, 1, 3, 3])[1] > 0   # escalation
+    assert reciprocity([0, 0, 1, 1, 1, 1, 1, 1, 3, 3])[1] > 0   # escalation (turns 9-16)
+    assert reciprocity([0, 0, 1, 1, 1, 1, 3, 3])[1] == 0        # never got to go deeper
 
 
 def test_repair_success_at_friction_turns():

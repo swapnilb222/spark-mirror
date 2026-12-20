@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 
 from app.dates import DateHub, LiveDate
 from app.db import init_db, load_personas
-from app.main import app
+from app.main import app, public_events
 from app.models import Persona
+from app.privacy import Mask
 
 
 @pytest.fixture()
@@ -102,7 +103,8 @@ def personas():
 
 
 async def run_one_date(tmp_path, answer: str | None):
-    """Run Maya and Leo's date; answer the relay with `answer` (None = let the UI time out)."""
+    """Run Maya and Leo's date; answer every checkpoint with `answer` (None = let the UI time
+    out)."""
     db = init_db(tmp_path / "hub.db")
     hub = DateHub(db, FakeLLM())
     people = personas()
@@ -122,14 +124,15 @@ def test_a_full_date_streams_saves_and_resumes_on_the_human_answer(tmp_path):
     db, events = asyncio.run(run_one_date(tmp_path, "Ask them to fix it, politely"))
     kinds = [e.type for e in events]
 
-    assert kinds.count("turn") == 12
+    assert kinds.count("turn") == 18
+    assert kinds.count("pause") == kinds.count("resume") == kinds.count("checkpoint") == 4
     assert kinds.index("pause") < kinds.index("resume")
     resume = next(e for e in events if e.type == "resume")
     assert resume.payload["source"] == "human"
     assert kinds[-1] == "status" and events[-1].payload["state"] == "done"
     assert "verdict" in kinds
 
-    assert db.execute("SELECT COUNT(*) FROM date_turns").fetchone()[0] == 12
+    assert db.execute("SELECT COUNT(*) FROM date_turns").fetchone()[0] == 18
     assert db.execute("SELECT answer FROM checkpoints").fetchone()[0] == "Ask them to fix it, politely"
     assert db.execute("SELECT status FROM date_sessions").fetchone()[0] == "done"
 
@@ -144,3 +147,30 @@ def test_answer_is_refused_when_nothing_is_waiting(tmp_path):
     hub = DateHub(init_db(tmp_path / "hub.db"), FakeLLM())
     hub.dates["idle"] = LiveDate()
     assert hub.answer("idle", "hello") is False
+
+
+def test_a_human_no_at_the_last_checkpoint_blocks_the_intro(tmp_path):
+    """The fake twins love it (mutual yes), but "No, not for me" at c4 means no intro."""
+    _, events = asyncio.run(run_one_date(tmp_path, "No, not for me"))
+    verdict = next(e for e in events if e.type == "verdict").payload
+    assert all(v["yes"] for v in verdict["votes"])
+    assert not verdict["intro_unlocked"]
+    assert "No, not for me" in verdict["summary"]
+
+
+def test_checkpoint_events_are_masked_before_a_reveal(client):
+    """The partner's checkpoint answer carries their persona id: it must leave as the opaque id,
+    and the partner's name in the question or answers as the alias."""
+    app.state.date_masks["d-mask"] = Mask("leo", "Leo", "Match A", "m-1234abcd")
+    event = {"type": "checkpoint", "date_id": "d-mask", "payload": {
+        "checkpoint": 4, "turn": 18, "question": "After tonight, would you want to meet them?",
+        "answers": [
+            {"side": "a", "persona_id": "maya", "answer": "Maybe, not sure", "chip": 1,
+             "source": "human", "valence": 0.0},
+            {"side": "b", "persona_id": "leo", "answer": "Yes, I'm curious about Leo's twin", "chip": 0,
+             "source": "persona", "valence": 1.0}]}}
+    [public] = public_events(event)
+    raw = json.dumps(public).lower()
+    assert not re.search(r"\bleo\b", raw)
+    assert public["payload"]["answers"][1]["persona_id"] == "m-1234abcd"
+    assert "Match A" in public["payload"]["answers"][1]["answer"]

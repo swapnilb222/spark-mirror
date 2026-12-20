@@ -8,7 +8,7 @@
  *   3. API adapters: real HTTP/SSE, or fixtures (?fixture=1). Everything else is identical.
  *   4. EventPacer: buffers stream events and releases them at the chosen playback speed
  *   5. Chemistry chart (Chart.js)
- *   6. Illustrated avatars (deterministic inline SVG, no photos, no external services)
+ *   6. Avatars: cast portraits, generated ones, and the mystery avatar every match has before a reveal
  *   7. The Alpine component
  */
 'use strict';
@@ -16,34 +16,54 @@
 // ---------------------------------------------------------------- 1. constants
 
 const FIXTURE_MODE = new URLSearchParams(window.location.search).get('fixture') === '1';
-const TOTAL_TURNS = 12;
+const TOTAL_TURNS = 18;
 const MAX_RELAY_TEXT = 280;
+
+/** A date has three scenes of six turns; each one adds a different kind of pressure. */
+const SCENES = [
+  { key: 'cafe', label: 'Café', short: 'café', icon: '☕', from: 1, to: 6 },
+  { key: 'rain', label: 'Walk in the rain', short: 'rain walk', icon: '🌧', from: 7, to: 12 },
+  { key: 'quiet', label: 'Somewhere quiet', short: 'quiet', icon: '📖', from: 13, to: 18 },
+];
+
+function sceneFor(turn) {
+  return SCENES.find(scene => turn <= scene.to) ?? SCENES[SCENES.length - 1];
+}
+
+/** Both humans are asked at four checkpoints; the last one, after the goodbye, is asked directly. */
+const TOTAL_CHECKPOINTS = 4;
+const FINAL_CHECKPOINT = 4;
+const CHECKPOINT_LABELS = { 1: 'The mix-up', 2: 'The rain', 3: 'The deeper moment', 4: 'After the goodbye' };
 
 /** Speed multipliers. "skip" releases everything already buffered at once. */
 const SPEEDS = { '1x': 1, '2x': 2, skip: Infinity };
 
 const ONBOARDING_EVENTS = ['message', 'trait', 'dealbreaker', 'accuracy', 'done', 'error'];
 const DATE_EVENTS = ['status', 'handshake', 'director', 'turn', 'guardrail', 'pause', 'resume',
-  'vote', 'verdict', 'error'];
+  'checkpoint', 'vote', 'verdict', 'reveal', 'error'];
 
 const CLASH_LABELS = {
   MIRROR_TRAP: 'Mirror Trap',
   PACING_MISMATCH: 'Pacing Mismatch',
   EMERGENT_DEALBREAKER: 'Emergent Dealbreaker',
   CHAMELEON: 'Chameleon Detected',
+  ANXIETY_SPIRAL: 'Anxiety Spiral',
 };
 const CLASH_EXPLAINERS = {
   MIRROR_TRAP: 'Both profiles said the same thing. Only one of them meant it.',
   PACING_MISMATCH: 'One twin sprints, the other strolls.',
   EMERGENT_DEALBREAKER: 'The profile passed the dealbreaker check. The behaviour did not.',
   CHAMELEON: 'Pleasant on the surface, but no real signal underneath.',
+  ANXIETY_SPIRAL: 'Both waited to be reassured; nobody made the plan.',
 };
 const GUARDRAIL_LABELS = {
   personal_info: 'personal info',
   no_commitments: 'real-world commitment',
   dealbreaker: 'dealbreaker',
 };
-const DIRECTOR_ICONS = { cafe_mixup: '☕', rainstorm: '🌧' };
+const DIRECTOR_ICONS = { cafe_mixup: '☕', rainstorm: '🌧', quiet_moment: '📖', scene_change: '🎬' };
+// Only the pressure events get a marker on the chart; scene changes are already the shaded bands.
+const CHART_MARKED_EVENTS = new Set(['cafe_mixup', 'rainstorm', 'quiet_moment']);
 const PICK_LABELS = { paper: "Paper's pick", twin: "Twin's pick" };
 
 // Signal tags coloured by what they mean for the date. These sets only *colour* the tags we
@@ -68,6 +88,7 @@ const COMPONENT_LABELS = {
   reciprocity: "Matched each other's openness",
   repair: 'Repaired the mix-up',
   style: 'Style match',
+  humans: "Both humans' check-ins",
 };
 
 // One colour per date lane, used for the lane dot, the curtain header and its chart line so
@@ -79,7 +100,7 @@ const LANE_COLORS = ['#338ced', '#f0609e'];
 // human rhythm so a judge can actually read along.
 const DATE_EVENT_DELAYS = {
   status: 0, handshake: 900, director: 1300, guardrail: 900, pause: 600, resume: 500,
-  vote: 900, verdict: 1200, error: 0,
+  checkpoint: 400, vote: 900, verdict: 1200, reveal: 900, error: 0,
 };
 const ONBOARDING_EVENT_DELAYS = { trait: 550, dealbreaker: 450, accuracy: 150, done: 300, error: 0 };
 
@@ -257,16 +278,43 @@ function createFixtureApi() {
     });
   }
 
-  /** Play one date's events in order, holding at each pause like the real orchestrator does. */
+  /**
+   * Play one date's events in order, holding at each pause like the real orchestrator does.
+   * The recording holds one answer per checkpoint; the judge's real answer replaces "your" side,
+   * and a "No, not for me" at the final checkpoint withholds the intro, as the server would.
+   */
   async function playDate(events, emit) {
-    for (const event of events) {
+    let lastAnswer = null;      // {answer, chip, source, valence} from the latest pause
+    let humanSaidNo = false;
+    for (const recorded of events) {
       await sleep(FIXTURE_SEND_GAP_MS);
+      let event = recorded;
+      if (event.type === 'checkpoint' && lastAnswer) event = withMyAnswer(event, lastAnswer);
+      if (event.type === 'verdict' && humanSaidNo) {
+        event = { ...event, payload: { ...event.payload, intro_unlocked: false } };
+      }
+      if (event.type === 'reveal' && humanSaidNo) continue;
       emit(event);
       if (event.type !== 'pause') continue;
       const { answer, source } = await waitForRelay(event.date_id);
-      const chip = (event.payload.chips ?? []).includes(answer) ? answer : null; // which recorded branch
-      emit({ type: 'resume', date_id: event.date_id, payload: { turn: event.payload.turn, answer, source, chip } });
+      const chips = event.payload.chips ?? [];
+      const chip = chips.includes(answer) ? answer : null; // which recorded branch
+      const { checkpoint, turn } = event.payload;
+      lastAnswer = { answer, chip, source, valence: fixtureValence(checkpoint, chips, chip) };
+      if (checkpoint === FINAL_CHECKPOINT && chip === chips[chips.length - 1]) humanSaidNo = true;
+      emit({ type: 'resume', date_id: event.date_id, payload: { turn, checkpoint, answer, source, chip } });
     }
+  }
+
+  function withMyAnswer(event, mine) {
+    const answers = (event.payload.answers ?? []).map(a => (a.side === 'a' ? { ...a, ...mine } : a));
+    return { ...event, payload: { ...event.payload, answers } };
+  }
+
+  /** The final checkpoint's chips run yes → maybe → no; earlier ones carry no sign of their own. */
+  function fixtureValence(checkpoint, chips, chip) {
+    if (checkpoint !== FINAL_CHECKPOINT || !chip) return 0;
+    return [1, 0, -1][chips.indexOf(chip)] ?? 0;
   }
 
   /** Dates run concurrently: split the recorded stream per date and play each independently. */
@@ -383,7 +431,8 @@ class EventPacer {
 /*
  * Two lines, one per date, on one 0..100 axis. Kept outside Alpine: Chart.js objects must not be proxied.
  *
- * The x axis is T1..T12 plus a last "Final" slot. Per-turn points are the running chemistry from
+ * The x axis is turns 1..18 plus a last "Final" slot, shaded by scene (café / rain walk / quiet),
+ * with an icon above each turn where the director made something happen. Per-turn points are the running chemistry from
  * signals alone; the verdict's chemistry_score is a composite (signals + responsiveness,
  * reciprocity, repair, style), so it can jump away from the last turn. The Final point is drawn
  * with a dashed segment and a diamond marker, and the "Why this score" panel next to the chart
@@ -395,11 +444,59 @@ function finalIndex(chart) {
   return chart.data.labels.length - 1;
 }
 
+const SCENE_BAND_FILLS = ['rgba(251, 191, 36, 0.07)', 'rgba(56, 189, 248, 0.08)', 'rgba(167, 139, 250, 0.09)'];
+
+/**
+ * Draws the scene bands (behind the lines) and the director icons (above the plot). Markers live
+ * on the chart instance as `chart.$directorMarkers` (turn → icon), set by markDirectorTurn.
+ */
+const sceneBandsPlugin = {
+  id: 'sceneBands',
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea: area, scales: { x } } = chart;
+    if (!area || !x) return;
+    const step = x.getPixelForValue(1) - x.getPixelForValue(0);
+    ctx.save();
+    SCENES.forEach((scene, i) => {
+      const left = Math.max(area.left, x.getPixelForValue(scene.from - 1) - step / 2);
+      const right = Math.min(area.right, x.getPixelForValue(scene.to - 1) + step / 2);
+      ctx.fillStyle = SCENE_BAND_FILLS[i % SCENE_BAND_FILLS.length];
+      ctx.fillRect(left, area.top, right - left, area.bottom - area.top);
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.55)';
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'top';
+      ctx.fillText(scene.short, left + 4, area.top + 3);
+    });
+    ctx.restore();
+  },
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea: area, scales: { x } } = chart;
+    const markers = chart.$directorMarkers;
+    if (!area || !x || !markers?.size) return;
+    ctx.save();
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    for (const [turn, icon] of markers) {
+      const px = x.getPixelForValue(turn - 1);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, area.top + 14);
+      ctx.lineTo(px, area.bottom);
+      ctx.stroke();
+      ctx.fillText(icon, px, area.top + 30);
+    }
+    ctx.restore();
+  },
+};
+
 function createChemistryChart(canvas, lanes) {
-  const labels = [...Array.from({ length: TOTAL_TURNS }, (_, i) => `T${i + 1}`), FINAL_LABEL];
+  const labels = [...Array.from({ length: TOTAL_TURNS }, (_, i) => String(i + 1)), FINAL_LABEL];
   const isFinal = ctx => ctx.dataIndex === finalIndex(ctx.chart);
-  return new Chart(canvas, {
+  const chart = new Chart(canvas, {
     type: 'line',
+    plugins: [sceneBandsPlugin],
     data: {
       labels,
       datasets: lanes.map(lane => ({
@@ -448,6 +545,11 @@ function createChemistryChart(canvas, lanes) {
         },
         tooltip: {
           callbacks: {
+            title: items => {
+              const index = items[0]?.dataIndex ?? 0;
+              if (index === finalIndex(items[0].chart)) return 'Final';
+              return `Turn ${index + 1} · ${sceneFor(index + 1).label}`;
+            },
             label: ctx => (ctx.dataIndex === finalIndex(ctx.chart)
               ? ` ${ctx.dataset.label}: ${ctx.parsed.y}% final chemistry (composite)`
               : ` ${ctx.dataset.label}: ${ctx.parsed.y}% chemistry`),
@@ -456,6 +558,15 @@ function createChemistryChart(canvas, lanes) {
       },
     },
   });
+  chart.$directorMarkers = new Map();
+  return chart;
+}
+
+/** Retitle a lane's line, e.g. once a mutual yes reveals who "Match C" was. */
+function renameChartLane(chart, laneIndex, label) {
+  if (!chart?.data.datasets[laneIndex]) return;
+  chart.data.datasets[laneIndex].label = label;
+  chart.update('none');
 }
 
 function plotChemistry(chart, laneIndex, turn, chemistry) {
@@ -463,7 +574,7 @@ function plotChemistry(chart, laneIndex, turn, chemistry) {
   // A longer date than expected: add turn slots *before* the Final slot, keeping data aligned.
   while (finalIndex(chart) < turn) {
     const at = finalIndex(chart);
-    chart.data.labels.splice(at, 0, `T${at + 1}`);
+    chart.data.labels.splice(at, 0, String(at + 1));
     for (const dataset of chart.data.datasets) dataset.data.splice(at, 0, null);
   }
   chart.data.datasets[laneIndex].data[turn - 1] = chemistry;
@@ -477,10 +588,10 @@ function plotFinalChemistry(chart, laneIndex, chemistry) {
   chart.update();
 }
 
-/** Mark director events on the x axis (e.g. "T3 ☕") so dips in the lines have a visible cause. */
+/** Mark a director event above its turn (☕ / 🌧 / 📖) so dips in the lines have a visible cause. */
 function markDirectorTurn(chart, turn, kind) {
-  if (!chart || turn < 1 || turn > finalIndex(chart)) return;
-  chart.data.labels[turn - 1] = `T${turn} ${DIRECTOR_ICONS[kind] ?? '🎬'}`;
+  if (!chart || turn < 1 || !CHART_MARKED_EVENTS.has(kind)) return;
+  chart.$directorMarkers.set(turn, DIRECTOR_ICONS[kind]);
   chart.update('none');
 }
 
@@ -584,24 +695,58 @@ ${glasses ? '<g fill="none" stroke="#3a2a24" stroke-width="1.3"><circle cx="44" 
 </svg>`;
 }
 
+/**
+ * Before a mutual yes nobody has a face: a blurred silhouette with a spark, the same drawing for
+ * everyone. Only the backdrop tint varies (by the alias's opaque id) so two lanes look different
+ * side by side; it says nothing about the person.
+ */
+function mysteryAvatarSvg(seed, crop = 'portrait') {
+  const [bgFrom, bgTo] = pickFor(seed || 'mystery', 'backdrop', AVATAR_BACKDROPS);
+  const id = `q${hashString(`mystery|${seed}`).toString(36)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${AVATAR_VIEWBOXES[crop] ?? AVATAR_VIEWBOXES.portrait}">
+<defs>
+<linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bgFrom}"/><stop offset="1" stop-color="${bgTo}"/></linearGradient>
+<filter id="${id}b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4.5"/></filter>
+</defs>
+<rect width="100" height="100" fill="url(#${id}g)"/>
+<g filter="url(#${id}b)" fill="#ffffff" opacity="0.75">
+<ellipse cx="50" cy="45" rx="15" ry="17"/>
+<path d="M18 100 C18 80 33 71 50 71 C67 71 82 80 82 100 Z"/>
+</g>
+<path d="M50 33 L53.2 42.8 L63 46 L53.2 49.2 L50 59 L46.8 49.2 L37 46 L46.8 42.8 Z" fill="#ec4899" opacity="0.9"/>
+<circle cx="61" cy="35" r="1.8" fill="#ec4899" opacity="0.7"/><circle cx="39" cy="57" r="1.3" fill="#ec4899" opacity="0.6"/>
+</svg>`;
+}
+
+/** Opaque ids ("m-3f9a1c2e") are what the server sends before a reveal. */
+function isMaskedId(seed) {
+  return !seed || String(seed).startsWith('m-');
+}
+
 const avatarCache = new Map();
+
+function cachedSvgUrl(key, build) {
+  if (!avatarCache.has(key)) {
+    avatarCache.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(build())}`);
+  }
+  return avatarCache.get(key);
+}
 
 // The seeded cast has hand-picked portraits (static/avatars/, "Lorelei" by Lisa Wischofsky via
 // DiceBear, CC0), chosen to fit each character. Anyone else (a live-mode user) gets the
 // generated avatar below.
 const CAST_PORTRAITS = new Set(['maya', 'dev', 'leo', 'pranav', 'sam', 'zara', 'noor', 'tess']);
 
-/** Image URL for an <img src>. Generated avatars are data-URIs: safer than injecting markup. */
+/**
+ * Image URL for an <img src>. Generated avatars are data-URIs: safer than injecting markup.
+ * A masked (or missing) id always gets the mystery avatar: no portrait before a reveal.
+ */
 function avatarUrl(seed, crop = 'portrait') {
+  if (isMaskedId(seed)) return cachedSvgUrl(`mystery|${seed ?? ''}|${crop}`, () => mysteryAvatarSvg(String(seed ?? ''), crop));
   const id = String(seed ?? '').toLowerCase();
   // Big profile cards use a zoomed-out copy so the name overlay never sits on the face.
   if (CAST_PORTRAITS.has(id)) return crop === 'face' ? `/avatars/${id}.svg` : `/avatars/${id}-card.svg`;
-  const key = `${seed ?? ''}|${crop}`;
-  if (!avatarCache.has(key)) {
-    const svg = avatarSvg(String(seed ?? ''), crop);
-    avatarCache.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-  }
-  return avatarCache.get(key);
+  return cachedSvgUrl(`${seed}|${crop}`, () => avatarSvg(String(seed), crop));
 }
 
 // ---------------------------------------------------------------- 7. the Alpine component
@@ -640,19 +785,28 @@ function stopEverything() {
   runtime.chart = null;
 }
 
+/**
+ * A date lane. Until a `reveal`, `partner` holds only what the server sends before a mutual yes:
+ * the alias ("Match A"), the opaque id, an age band and the paper headline.
+ */
 function newLane(dateId, index, candidate) {
+  const anonId = candidate?.persona_id ?? null;
   return {
     id: dateId,
     index,
     color: LANE_COLORS[index % LANE_COLORS.length],
     pick: candidate?.pick ?? (index === 0 ? 'paper' : 'twin'),
-    // age/job/city are optional on a candidate today; carry them over if the server sends them.
     partner: {
-      id: candidate?.persona_id ?? null,
+      anonId,                  // the id the stream uses for this person (speaker, votes, evidence)
+      id: anonId,              // the id used for the picture: the real one only after a reveal
       name: candidate?.name ?? `Date ${index + 1}`,
+      alias: candidate?.name ?? `Date ${index + 1}`,
+      ageBand: candidate?.age_band ?? null,
       age: candidate?.age ?? null,
       job: candidate?.job ?? '',
       city: candidate?.city ?? '',
+      headline: candidate?.headline ?? null,
+      revealed: false,
     },
     paperScore: candidate?.paper_score ?? null,
     state: 'waiting',          // waiting | running | awaiting_human | done
@@ -660,10 +814,25 @@ function newLane(dateId, index, candidate) {
     chemistry: null,
     feed: [],                  // everything the curtain shows, in order
     handshake: null,
-    pause: null,               // {turn, question, chips, deadline_s, endsAt, sent, answer}
+    pause: null,               // {turn, checkpoint, question, chips, deadline_s, endsAt, sent, answer}
+    checkpoints: [],           // `checkpoint` events: both humans' answers (curtain shows both)
     verdict: null,
+    showTranscript: false,     // product view: the date is readable only after a mutual yes
     error: null,
   };
+}
+
+/** Which card a pause belongs to. Checkpoints 1–3 ask the same thing on every date, so one card
+ *  answers them all; the final one is about one specific person, so each date gets its own. */
+function checkpointKey(lane) {
+  const pause = lane.pause;
+  if (!pause) return null;
+  if (pause.checkpoint == null) return `q:${pause.question}`;
+  return pause.checkpoint === FINAL_CHECKPOINT ? `c${pause.checkpoint}:${lane.id}` : `c${pause.checkpoint}`;
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 document.addEventListener('alpine:init', () => {
@@ -701,10 +870,11 @@ document.addEventListener('alpine:init', () => {
     // ---- dates
     lanes: [],
     relayDrafts: {},           // date_id → free-text answer being typed
-    relayAnswers: {},          // question → the human's answer, reused for the other date
+    relayAnswers: {},          // checkpointKey → the human's answer, reused for the other date
 
     // shared helpers exposed to the template
     CLASH_LABELS, CLASH_EXPLAINERS, GUARDRAIL_LABELS, PICK_LABELS, DIRECTOR_ICONS, TOTAL_TURNS, MAX_RELAY_TEXT,
+    SCENES, TOTAL_CHECKPOINTS, FINAL_CHECKPOINT, CHECKPOINT_LABELS,
 
     init() {
       runtime.clock = setInterval(() => { this.now = Date.now(); }, 250);
@@ -925,7 +1095,9 @@ document.addEventListener('alpine:init', () => {
         if (event.type === 'error') this.showError(event.payload.message ?? 'The dates hit a problem.');
         return;
       }
-      const endsDate = event.type === 'verdict' || event.type === 'error'
+      // A verdict with an intro is followed by the `reveal`, so the stream must stay open for it.
+      const endsDate = event.type === 'error' || event.type === 'reveal'
+        || (event.type === 'verdict' && !event.payload.intro_unlocked)
         || (event.type === 'status' && event.payload.state === 'done');
       if (endsDate) finished.add(lane.id);
       if (finished.size === this.lanes.length) closeStream('dates');
@@ -945,6 +1117,7 @@ document.addEventListener('alpine:init', () => {
           lane.state = 'running';
           lane.pause = null;
         },
+        checkpoint: () => { lane.checkpoints.push(payload); },
         vote: () => {}, // curtain-only; the verdict repeats the votes for the product view
         verdict: () => {
           lane.verdict = payload;
@@ -953,6 +1126,7 @@ document.addEventListener('alpine:init', () => {
           if (payload.chemistry_score != null) lane.chemistry = payload.chemistry_score;
           plotFinalChemistry(runtime.chart, lane.index, payload.chemistry_score);
         },
+        reveal: () => this.applyReveal(lane, payload),
         error: () => {
           lane.error = payload.message ?? 'Something went wrong on this date.';
           lane.state = 'done';
@@ -965,7 +1139,12 @@ document.addEventListener('alpine:init', () => {
     },
 
     applyStatus(lane, payload) {
-      if (payload.partner) lane.partner = { ...lane.partner, ...payload.partner };
+      // Before a reveal the server sends only {id: "m-…", name: alias, city: null}.
+      if (payload.partner && !lane.partner.revealed) {
+        const { id, name } = payload.partner;
+        lane.partner = { ...lane.partner, anonId: id ?? lane.partner.anonId, id: id ?? lane.partner.id,
+          name: name ?? lane.partner.name, alias: name ?? lane.partner.alias };
+      }
       if (payload.paper_score != null) lane.paperScore = payload.paper_score;
       // A finished lane never goes back. "done" from status alone (handshake failed, so no
       // verdict) still ends the lane.
@@ -978,23 +1157,69 @@ document.addEventListener('alpine:init', () => {
       plotChemistry(runtime.chart, lane.index, payload.turn, payload.chemistry);
     },
 
-    // ---- relay (the companion asks the human a disguised question mid-date)
+    /**
+     * A mutual yes: the server unmasks this one person. The lane, its match card and the chart
+     * legend switch from the alias to the real name and portrait.
+     */
+    applyReveal(lane, payload) {
+      lane.partner = {
+        ...lane.partner,
+        id: payload.id, name: payload.name, age: payload.age ?? null, job: payload.job ?? '',
+        city: payload.city ?? '', headline: payload.headline ?? lane.partner.headline, revealed: true,
+      };
+      const match = this.matches.find(m => m.persona_id === payload.persona_id);
+      if (match) Object.assign(match, { name: payload.name, age: payload.age, revealedId: payload.id });
+      renameChartLane(runtime.chart, lane.index, `${payload.name} · ${PICK_LABELS[lane.pick] ?? 'date'}`);
+    },
+
+    // ---- checkpoints (the companion checks in with the human while a date is paused)
 
     get pausedLanes() {
       return this.lanes.filter(lane => lane.pause);
     },
 
     /**
-     * One card per question. Both dates hit the café mix-up, so without this the companion
-     * would ask the human the same thing twice; one answer steers the twin on every date.
+     * One card per checkpoint. Both dates reach the café mix-up, so without this the companion
+     * would ask the same thing twice; one answer steers the twin on every date. The final
+     * checkpoint ("would you want to meet them?") is about one person, so it is one card per date.
      */
     get relayCards() {
       const seen = new Set();
       return this.pausedLanes.filter(lane => {
-        if (lane.pause.sent || seen.has(lane.pause.question)) return false;
-        seen.add(lane.pause.question);
+        const key = checkpointKey(lane);
+        if (lane.pause.sent || seen.has(key)) return false;
+        seen.add(key);
         return true;
       });
+    },
+
+    isFinalCheckpoint(lane) {
+      return lane.pause?.checkpoint === FINAL_CHECKPOINT;
+    },
+
+    /** "Checkpoint 2 of 4 · The rain"; older streams without a number get a plain heading. */
+    checkpointHeading(pause) {
+      if (!pause?.checkpoint) return 'Quick check-in';
+      const label = CHECKPOINT_LABELS[pause.checkpoint];
+      return `Checkpoint ${pause.checkpoint} of ${TOTAL_CHECKPOINTS}${label ? ` · ${label}` : ''}`;
+    },
+
+    /** Your side of each checkpoint so far, for the lane card ("1 · Ask them to remake it"). */
+    myCheckpointAnswers(lane) {
+      return lane.checkpoints.map(cp => {
+        const mine = (cp.answers ?? []).find(a => a.side === 'a');
+        return { checkpoint: cp.checkpoint, answer: mine?.answer ?? '', source: mine?.source ?? 'human' };
+      });
+    },
+
+    sourceLabel(source) {
+      return { human: 'answered', timeout: 'no answer · persona used', persona: 'from their profile' }[source] ?? source;
+    },
+
+    valenceTone(valence) {
+      const v = Number(valence);
+      if (!Number.isFinite(v) || v === 0) return 'neutral';
+      return v > 0 ? 'positive' : 'negative';
     },
 
     secondsLeft(lane) {
@@ -1012,7 +1237,7 @@ document.addEventListener('alpine:init', () => {
       lane.pause = { ...payload, endsAt: Date.now() + deadlineMs, sent: false, answer: '' };
       clearRelayTimer(lane.id);
       // Already answered on the other date: the human told us once, don't ask again.
-      const known = this.relayAnswers[payload.question];
+      const known = this.relayAnswers[checkpointKey(lane)];
       if (known) {
         this.sendRelayAnswer(lane, known);
         return;
@@ -1028,15 +1253,15 @@ document.addEventListener('alpine:init', () => {
       this.postRelay(lane, { answer: '', timeout: true });
     },
 
-    /** The human answered on `lane`'s card: deliver it to every date waiting on that question. */
+    /** The human answered on `lane`'s card: deliver it to every date waiting on that checkpoint. */
     answerRelay(lane, answer) {
       const text = (answer ?? '').trim().slice(0, MAX_RELAY_TEXT);
       if (!text || !lane.pause || lane.pause.sent) return;
-      const question = lane.pause.question;
-      this.relayAnswers[question] = text;
+      const key = checkpointKey(lane);
+      this.relayAnswers[key] = text;
       this.relayDrafts[lane.id] = '';
       for (const waiting of this.pausedLanes) {
-        if (waiting.pause.question === question && !waiting.pause.sent) {
+        if (checkpointKey(waiting) === key && !waiting.pause.sent) {
           this.sendRelayAnswer(waiting, text);
         }
       }
@@ -1080,8 +1305,10 @@ document.addEventListener('alpine:init', () => {
       if (lane.handshake && !lane.handshake.passed) return `Called off by the handshake: ${lane.handshake.failed_on}`;
       return {
         waiting: 'Getting ready…',
-        running: lane.turn ? `On the date · turn ${lane.turn} of ${TOTAL_TURNS}` : 'Saying hello…',
-        awaiting_human: 'Paused · your companion has a quick question',
+        running: lane.turn ? `Turn ${lane.turn} of ${TOTAL_TURNS} · ${sceneFor(lane.turn).label}` : 'Saying hello…',
+        awaiting_human: lane.pause?.checkpoint
+          ? `Paused · checkpoint ${lane.pause.checkpoint} of ${TOTAL_CHECKPOINTS}, your companion is asking you`
+          : 'Paused · your companion has a quick question',
         done: 'Date finished',
       }[lane.state] ?? lane.state;
     },
@@ -1091,10 +1318,63 @@ document.addEventListener('alpine:init', () => {
       return Math.round((lane.turn / TOTAL_TURNS) * 100);
     },
 
+    /** 'done' | 'now' | 'next' for the three-scene stepper on a lane card. */
+    sceneState(lane, scene) {
+      if (lane.state === 'done' || lane.turn > scene.to) return 'done';
+      if (lane.turn >= scene.from) return 'now';
+      return 'next';
+    },
+
+    /** "30s · Your profile's pick": what a masked match card may say about the person. */
+    maskedLine(person, pick) {
+      const age = person?.revealed ? null : (person?.ageBand ?? person?.age_band);
+      return [age && `In their ${age}`, PICK_LABELS[pick]].filter(Boolean).join(' · ');
+    },
+
     nameOf(lane, personaId) {
       if (personaId === this.human?.id) return this.human.name;
-      if (personaId === lane.partner.id) return lane.partner.name;
+      if (personaId === lane.partner.anonId || personaId === lane.partner.id) return lane.partner.name;
       return personaId ? personaId.charAt(0).toUpperCase() + personaId.slice(1) : 'Someone';
+    },
+
+    /** After a reveal, text that still says the alias ("I'm Match C") reads with the real name. */
+    unmask(lane, text) {
+      const { revealed, alias, name } = lane.partner;
+      if (!revealed || !alias || !text) return text ?? '';
+      return String(text).replace(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'g'), name);
+    },
+
+    /** The date as the two humans may read it after a mutual yes: scenes and speech only. */
+    transcript(lane) {
+      return lane.feed
+        .filter(item => item.type === 'turn' || (item.type === 'director' && item.payload.kind !== 'scene_change'))
+        .map(item => (item.type === 'turn'
+          ? { key: item.key, kind: 'turn', turn: item.payload.turn, mine: this.isSelf(item.payload.speaker),
+              speaker: this.nameOf(lane, item.payload.speaker), text: this.unmask(lane, item.payload.speech),
+              scene: item.payload.turn === sceneFor(item.payload.turn).from ? sceneFor(item.payload.turn) : null }
+          : { key: item.key, kind: 'director', icon: DIRECTOR_ICONS[item.payload.kind] ?? '🎬',
+              text: this.unmask(lane, item.payload.text) }));
+    },
+
+    /**
+     * After a date without an intro, the human reads only their own twin's side: its vote reason
+     * and the moments *it* said. Never the other person's words, nor how they voted.
+     */
+    myReflection(lane) {
+      const verdict = lane.verdict;
+      if (!verdict) return null;
+      const mine = id => this.isSelf(id);
+      const finalCheck = lane.checkpoints.find(cp => cp.checkpoint === FINAL_CHECKPOINT);
+      const myFinal = (finalCheck?.answers ?? []).find(a => a.side === 'a');
+      return {
+        vote: (verdict.votes ?? []).find(v => mine(v.persona_id)) ?? null,
+        evidence: (verdict.evidence ?? []).filter(e => mine(e.speaker)),
+        iSaidNo: Number(myFinal?.valence) < 0,
+      };
+    },
+
+    toggleTranscript(lane) {
+      lane.showTranscript = !lane.showTranscript;
     },
 
     isSelf(personaId) {
@@ -1183,7 +1463,10 @@ document.addEventListener('alpine:init', () => {
       return { paperPick, twinPick, byPaper, byChemistry, paperMissed, intros, ...this.finalHeadlines(paperPick, twinPick, paperMissed, intros) };
     },
 
-    /** Two-line headline; copes with a single date (only one candidate was eligible). */
+    /**
+     * Two-line headline; copes with a single date (only one candidate was eligible). Names are
+     * aliases unless that person was revealed by a mutual yes.
+     */
     finalHeadlines(paperPick, twinPick, paperMissed, intros) {
       const lines = [];
       if (paperPick) lines.push(`Your profile picked ${paperPick.partner.name}.`);
@@ -1191,7 +1474,12 @@ document.addEventListener('alpine:init', () => {
       let subline = 'No intro this time, and now you know why.';
       if (paperMissed) subline = 'The app found the match the paper missed.';
       else if (intros.length) subline = 'Your twin found someone worth meeting.';
-      return { lines, subline };
+      // The proof that the date adds something trait matching can't: a high twin fit that failed.
+      const twinFailed = twinPick?.verdict && !twinPick.verdict.intro_unlocked;
+      const traitNote = twinFailed
+        ? `Trait matching rated ${twinPick.partner.name} highly; the date showed why not.`
+        : '';
+      return { lines, subline, traitNote };
     },
 
     // ============================================================ controls

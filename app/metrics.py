@@ -1,6 +1,6 @@
 """Transcript metrics computed in plain code (no LLM), from docs/research.md §3c.
 
-Every metric is noisy on a 12-turn date (~150-400 words a side), so each is computed on the whole
+Every metric is noisy on an 18-turn date (~250-600 words a side), so each is computed on the whole
 date and used as a modest score component or as corroboration in the curtain view, never alone.
 turns = [{turn, speaker, speech, private: TurnOutput or dict}], in order.
 """
@@ -120,12 +120,12 @@ def reciprocity(depths: list[int]) -> tuple[float, float]:
     """(RECIP, ESCALATION) from per-turn depths in order (§3c M3; Sprecher 2013, Aron 1997).
 
     RECIP = mean over adjacent pairs where the first share was deep (d >= 2) of
-    1 - |d_t - d_t+1| / (d_t + d_t+1); 0 if nobody shared deeply. ESCALATION = mean(d, turns 7-11)
-    minus mean(d, turns 1-2).
+    1 - |d_t - d_t+1| / (d_t + d_t+1); 0 if nobody shared deeply. ESCALATION = mean(d, turns 9-16:
+    going deeper, the quiet moment, reflecting) minus mean(d, turns 1-2).
     """
     pairs = [(x, y) for x, y in zip(depths, depths[1:]) if x >= 2]
     recip = sum(1 - abs(x - y) / (x + y + 0.0001) for x, y in pairs) / len(pairs) if pairs else 0.0
-    late, early = depths[6:11], depths[:2]
+    late, early = depths[8:16], depths[:2]
     escalation = (sum(late) / len(late) - sum(early) / len(early)) if late and early else 0.0
     return recip, escalation
 
@@ -155,27 +155,80 @@ def appreciation_count(speech: str) -> int:
 
 # ---------------------------------------------------------------- M6 repair
 
-FRICTION_TURNS = (3, 6)
+# The three friction moments of the 18-turn date, and what counts as meeting each one. The
+# mix-up and the rain call for a repair (Gottman et al. 1998 [secondary]); the quiet moment is an
+# opening to be personal, met by responsiveness as much as by repair (Reis & Shaver 1988).
+FRICTION_TURNS = (3, 7, 13)
+REPAIR_TAGS: dict[int, frozenset[str]] = {
+    3: frozenset({"REPAIR_ATTEMPT"}),
+    7: frozenset({"REPAIR_ATTEMPT"}),
+    13: frozenset({"REPAIR_ATTEMPT", "FELT_UNDERSTOOD"}),
+}
 BREAKS_REPAIR = {"DISMISSED", "RUDE_TO_STAFF"}
 
 
 def repair_score(turns: list[dict], friction: int) -> float | None:
     """0, 0.5 or 1 for one friction event (§3c M6; Gottman et al. 1998 [secondary]).
 
-    1 = turns f+1..f+2 hold a REPAIR_ATTEMPT, no DISMISSED/RUDE_TO_STAFF, and the responder (the
-    last of those turns) did not cool down. 0.5 = repair tried but only partly landed.
-    None = the date never got that far.
+    1 = turns f+1..f+2 hold a repair (or, after the quiet moment, feeling understood), no
+    DISMISSED/RUDE_TO_STAFF, and the responder (the last of those turns) did not cool down.
+    0.5 = tried but only partly landed. None = the date never got that far.
     """
     after = [t for t in turns if friction < t["turn"] <= friction + 2]
     if not after:
         return None
     outs = [private(t) for t in after]
-    tried = any("REPAIR_ATTEMPT" in o.signal_tags for o in outs)
+    wanted = REPAIR_TAGS.get(friction, frozenset({"REPAIR_ATTEMPT"}))
+    tried = any(wanted & set(o.signal_tags) for o in outs)
     broken = any(BREAKS_REPAIR & set(o.signal_tags) for o in outs)
     landed = outs[-1].vibe_delta >= 0
     if not tried:
         return 0.0
     return 1.0 if landed and not broken else 0.5 if (landed or not broken) else 0.0
+
+
+# ---------------------------------------------------------------- M7 bids under stress
+
+# The two stressful moments (mix-up, rain). A quiet moment needs no plan.
+STRESS_TURNS = (3, 7)
+# A concrete proposal for what "we" do next: the bid Driver & Gottman (2004) ask about (§3c M7).
+# Our lexical heuristic: "let's wait" is not a plan, "let's duck into the bookshop" is.
+PLAN_PROPOSAL = re.compile(
+    r"\blet'?s (go|grab|head|find|try|get|duck|run|make|walk|split|share|ask|swap|order|move)"
+    r"|\bwe could\b|\bhow about we\b|\bwhy don'?t we\b|\bhere'?s (the plan|what we)"
+    r"|\bplan b\b|\bi'?ll (ask|get|tell|grab|order|call|flag|sort|handle)"
+    r"|\bthere'?s an? [\w' -]{0,30}(nearby|next door|around the corner|across the (street|road)"
+    r"|down the (street|road)|two doors)")
+# Seeking reassurance instead of offering a way forward: apologies, "is this okay?", handing the
+# decision back. The Anxiety Spiral (two people who both wait to be reassured) is built on this.
+REASSURANCE_SEEKING = re.compile(
+    r"\bsorry\b|\b(is|was) (this|that|it) (okay|ok|alright|weird|too much)"
+    r"|\bare you (okay|ok|sure|alright|having)|\bi hope (that'?s|this is|it'?s) (okay|ok|fine)"
+    r"|\bwhat(ever)? (do|would) you (want|prefer|think we should)|\bif you'?d rather"
+    r"|\bi don'?t mind\b|\bdo you mind\b|\bwhatever you (think|want|prefer)")
+
+
+def proposes_plan(speech: str) -> bool:
+    return bool(PLAN_PROPOSAL.search(speech.lower().replace("’", "'")))
+
+
+def seeks_reassurance(speech: str) -> bool:
+    return bool(REASSURANCE_SEEKING.search(speech.lower().replace("’", "'")))
+
+
+def plan_rate(turns: list[dict]) -> float:
+    """Share of the stress moments reached where someone proposed a plan in turns f..f+2."""
+    reached = [f for f in STRESS_TURNS if any(t["turn"] == f for t in turns)]
+    planned = [f for f in reached
+               if any(f <= t["turn"] <= f + 2 and proposes_plan(t.get("speech", "")) for t in turns)]
+    return len(planned) / len(reached) if reached else 0.0
+
+
+def stress_vibe(turns: list[dict]) -> float:
+    """Sum of vibe_delta over the replies to the stress moments (turns f+1..f+2): did the date
+    get warmer or colder each time something went wrong?"""
+    return float(sum(private(t).vibe_delta for t in turns
+                     if any(f < t["turn"] <= f + 2 for f in STRESS_TURNS)))
 
 
 # ---------------------------------------------------------------- entry point
@@ -210,4 +263,11 @@ def transcript_metrics(turns: list[dict]) -> dict[str, float]:
     m["appreciation"] = float(sum(appreciation_count(t.get("speech", "")) for t in turns))
     repairs = [r for f in FRICTION_TURNS if (r := repair_score(turns, f)) is not None]
     m["repair"] = sum(repairs) / len(repairs) if repairs else 0.0
+
+    # M7 and the Anxiety Spiral inputs: corroboration in the curtain, a clash rule in the evaluator.
+    seeking = [sum(seeks_reassurance(t.get("speech", "")) for t in turns if t["speaker"] == s)
+               for s in sides]
+    m["reassurance_min"] = float(min(seeking)) if len(seeking) == 2 else 0.0
+    m["plan_rate"] = plan_rate(turns)
+    m["stress_vibe"] = stress_vibe(turns)
     return {k: round(v, 3) for k, v in m.items()}

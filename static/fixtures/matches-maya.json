@@ -1,71 +1,107 @@
 [
   {
-    "persona_id": "leo",
-    "name": "Leo",
+    "persona_id": "m-4c1e9a07",
+    "name": "Match A",
+    "age": null,
+    "age_band": "30s",
+    "job": null,
+    "city": null,
+    "headline": "Spontaneous, easygoing, always up for a last-minute trip",
     "paper_score": 94.0,
     "twin_score": 18.0,
     "twin_reasons": [
-      "-20 Maya needs a plan; Leo finds plans stifling",
-      "-20 Maya wants problems taken seriously; Leo laughs them off",
+      "-20 Maya needs a plan; Match A finds plans stifling",
+      "-20 Maya wants problems taken seriously; Match A laughs them off",
       "+8 same conversational pace"
     ],
     "status": "eligible",
     "reason": null,
-    "pick": "paper"
+    "pick": "paper",
+    "masked": true
   },
   {
-    "persona_id": "sam",
-    "name": "Sam",
+    "persona_id": "m-91d3b6e2",
+    "name": "Match B",
+    "age": null,
+    "age_band": "20s",
+    "job": null,
+    "city": null,
+    "headline": "Outdoorsy, laid-back, music festivals all summer",
     "paper_score": 87.0,
     "twin_score": null,
     "twin_reasons": [],
     "status": "blocked_handshake",
-    "reason": "Dealbreaker: Smoking",
-    "pick": null
+    "reason": "Didn't pass your dealbreaker check",
+    "pick": null,
+    "masked": true
   },
   {
-    "persona_id": "pranav",
-    "name": "Pranav",
+    "persona_id": "m-b27d5f13",
+    "name": "Match C",
+    "age": null,
+    "age_band": "30s",
+    "job": null,
+    "city": null,
+    "headline": "Homebody, structured, likes routine",
     "paper_score": 59.0,
     "twin_score": 94.0,
     "twin_reasons": [
-      "+12 Maya needs a plan; Pranav makes one",
-      "+12 Pranav needs a plan; Maya makes one",
+      "+12 Maya needs a plan; Match C makes one",
+      "+12 Match C needs a plan; Maya makes one",
       "+12 both fix problems instead of joking past them",
       "+8 shared dry humor"
     ],
     "status": "eligible",
     "reason": null,
-    "pick": "twin"
+    "pick": "twin",
+    "masked": true
   },
   {
-    "persona_id": "zara",
-    "name": "Zara",
+    "persona_id": "m-0a6f2c94",
+    "name": "Match D",
+    "age": null,
+    "age_band": "20s",
+    "job": null,
+    "city": null,
+    "headline": null,
     "paper_score": 0.0,
     "twin_score": null,
     "twin_reasons": [],
     "status": "filtered_preferences",
     "reason": "Not mutually interested",
-    "pick": null
+    "pick": null,
+    "masked": true
   },
   {
-    "persona_id": "noor",
-    "name": "Noor",
+    "persona_id": "m-5e8b71d0",
+    "name": "Match E",
+    "age": null,
+    "age_band": "30s",
+    "job": null,
+    "city": null,
+    "headline": null,
     "paper_score": 0.0,
     "twin_score": null,
     "twin_reasons": [],
     "status": "filtered_preferences",
     "reason": "Not mutually interested",
-    "pick": null
+    "pick": null,
+    "masked": true
   },
   {
-    "persona_id": "tess",
-    "name": "Tess",
+    "persona_id": "m-c3d94a18",
+    "name": "Match F",
+    "age": null,
+    "age_band": "30s",
+    "job": null,
+    "city": null,
+    "headline": null,
     "paper_score": 0.0,
     "twin_score": null,
     "twin_reasons": [],
     "status": "filtered_preferences",
     "reason": "Not mutually interested",
-    "pick": null
+    "pick": null,
+    "masked": true
   }
 ]
