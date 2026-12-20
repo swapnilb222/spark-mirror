@@ -21,8 +21,8 @@ from app.handshake import run_handshake
 from app.llm import LLM, LLMError
 from app.models import DateEvent, DirectorEvent, Persona, TurnOutput, Verdict
 from app.prompts import (
-    DATE_TURNS, RELAY_EVENT, RELAYS, Relay, chip_for_answer, chip_for_persona, director_event,
-    follow_up, opening_scene, partner_utterance, relay_guidance, scene, turn_note,
+    DATE_TURNS, DIRECTOR_SCRIPT, RELAY_EVENT, RELAYS, Relay, chip_for_answer, chip_for_persona,
+    director_event, follow_up, opening_scene, partner_utterance, relay_guidance, scene, turn_note,
     twin_system_prompt,
 )
 
@@ -179,7 +179,8 @@ class DateRun:
                                            messages=seat.next_messages(), schema=TurnOutput)
 
         speech, hits = check_speech(speaker, raw)
-        output = raw.model_copy(update={"speech": speech or "..."})
+        output = raw.model_copy(update={"speech": speech or "...",
+                                        "signal_tags": self.plausible_tags(raw, listener, turn)})
         seat.remember(output)                       # the twin remembers what was actually said
         self.seats[listener.id].hear(partner_utterance(output.speech))
 
@@ -191,6 +192,19 @@ class DateRun:
         await self.send("turn", {"turn": turn, "speaker": speaker.id,
                                  "speaker_name": speaker.name, "speech": output.speech,
                                  "private": output.model_dump(), "chemistry": chemistry})
+
+    def plausible_tags(self, output: TurnOutput, partner: Persona, turn: int) -> list:
+        """RUDE_TO_STAFF is something a twin notices in its *partner*. Live, a twin tagged it on
+        its own polite request before the partner had even reacted to the waiter, and the verdict
+        then quoted that politeness as "rudeness to staff". Keep the tag only once the partner
+        has spoken since the last friction event."""
+        if "RUDE_TO_STAFF" not in output.signal_tags:
+            return output.signal_tags
+        last_event = max((t for t in DIRECTOR_SCRIPT if t <= turn), default=0)
+        partner_reacted = any(t["speaker"] == partner.id and t["turn"] >= last_event
+                              for t in self.turns)
+        return output.signal_tags if partner_reacted and last_event else \
+            [tag for tag in output.signal_tags if tag != "RUDE_TO_STAFF"]
 
     async def finish(self) -> Verdict:
         verdict = await _evaluator().evaluate(self.a, self.b, self.turns, self.llm,

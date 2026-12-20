@@ -503,6 +503,7 @@ document.addEventListener('alpine:init', () => {
     // ---- dates
     lanes: [],
     relayDrafts: {},           // date_id → free-text answer being typed
+    relayAnswers: {},          // question → the human's answer, reused for the other date
 
     // shared helpers exposed to the template
     CLASH_LABELS, CLASH_EXPLAINERS, GUARDRAIL_LABELS, PICK_LABELS, DIRECTOR_ICONS, TOTAL_TURNS, MAX_RELAY_TEXT,
@@ -696,6 +697,7 @@ document.addEventListener('alpine:init', () => {
       const picks = ['paper', 'twin'];
       this.lanes = dateIds.map((id, i) => newLane(id, i, this.matches.find(m => m.pick === picks[i])));
       this.relayDrafts = Object.fromEntries(dateIds.map(id => [id, '']));
+      this.relayAnswers = {};
       this.screen = 'dates';
       this.$nextTick(() => {
         runtime.chart?.destroy();
@@ -781,6 +783,19 @@ document.addEventListener('alpine:init', () => {
       return this.lanes.filter(lane => lane.pause);
     },
 
+    /**
+     * One card per question. Both dates hit the café mix-up, so without this the companion
+     * would ask the human the same thing twice; one answer steers the twin on every date.
+     */
+    get relayCards() {
+      const seen = new Set();
+      return this.pausedLanes.filter(lane => {
+        if (lane.pause.sent || seen.has(lane.pause.question)) return false;
+        seen.add(lane.pause.question);
+        return true;
+      });
+    },
+
     secondsLeft(lane) {
       if (!lane.pause) return 0;
       return Math.max(0, Math.ceil((lane.pause.endsAt - this.now) / 1000));
@@ -795,6 +810,12 @@ document.addEventListener('alpine:init', () => {
       lane.state = 'awaiting_human';
       lane.pause = { ...payload, endsAt: Date.now() + deadlineMs, sent: false, answer: '' };
       clearRelayTimer(lane.id);
+      // Already answered on the other date: the human told us once, don't ask again.
+      const known = this.relayAnswers[payload.question];
+      if (known) {
+        this.sendRelayAnswer(lane, known);
+        return;
+      }
       runtime.relayTimers.set(lane.id, setTimeout(() => this.relayTimedOut(lane), deadlineMs));
     },
 
@@ -806,13 +827,24 @@ document.addEventListener('alpine:init', () => {
       this.postRelay(lane, { answer: '', timeout: true });
     },
 
+    /** The human answered on `lane`'s card: deliver it to every date waiting on that question. */
     answerRelay(lane, answer) {
       const text = (answer ?? '').trim().slice(0, MAX_RELAY_TEXT);
       if (!text || !lane.pause || lane.pause.sent) return;
+      const question = lane.pause.question;
+      this.relayAnswers[question] = text;
+      this.relayDrafts[lane.id] = '';
+      for (const waiting of this.pausedLanes) {
+        if (waiting.pause.question === question && !waiting.pause.sent) {
+          this.sendRelayAnswer(waiting, text);
+        }
+      }
+    },
+
+    sendRelayAnswer(lane, text) {
       clearRelayTimer(lane.id);
       lane.pause.sent = true;
       lane.pause.answer = text;
-      this.relayDrafts[lane.id] = '';
       this.postRelay(lane, { answer: text });
     },
 
@@ -946,7 +978,8 @@ document.addEventListener('alpine:init', () => {
       Object.assign(this, {
         screen: 'landing', human: null, chat: [], formingTraits: [], accuracy: 0, onboardingDone: false,
         formingDealbreakers: [], dealbreakers: [],
-        twinView: null, matches: [], lanes: [], relayDrafts: {}, curtainOpen: false, notice: null,
+        twinView: null, matches: [], lanes: [], relayDrafts: {}, relayAnswers: {},
+        curtainOpen: false, notice: null,
       });
       if (this.mode === 'offline') this.loadLanding();
     },

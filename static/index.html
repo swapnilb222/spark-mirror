@@ -370,7 +370,7 @@
             <p class="text-stone-500 mt-1">You don't see the conversations. That's the point.</p>
 
             <!-- relay: the companion asks a disguised question while a date is paused -->
-            <template x-for="lane in pausedLanes" :key="'relay-' + lane.id">
+            <template x-for="lane in relayCards" :key="'relay-' + lane.id">
               <div class="mt-6 card p-5 !border-violet-200 !bg-violet-50/70 fade-in">
                 <div class="flex items-center gap-2">
                   <span class="w-8 h-8 rounded-full bg-gradient-to-br from-violet-300 to-rose-200 flex items-center justify-center">💬</span>

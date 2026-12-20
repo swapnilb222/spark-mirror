@@ -275,3 +275,24 @@ def test_relay_answers_map_to_chips(answer, chip):
 
 def test_dev_falls_back_to_letting_it_go():
     assert chip_for_persona(RELAYS["cafe_mixup"], CAST["dev"]) == 2
+
+
+# ---------------------------------------------------------------- tag sanity
+
+class RudeTaggingLLM(FakeLLM):
+    """Every twin tags RUDE_TO_STAFF on every turn, as a confused model might."""
+
+    async def complete_json(self, *, call_id, system, messages, schema, **kwargs):
+        out = await super().complete_json(call_id=call_id, system=system, messages=messages,
+                                          schema=schema)
+        return out.model_copy(update={"signal_tags": ["RUDE_TO_STAFF"]})
+
+
+def test_rude_to_staff_needs_the_partner_to_have_reacted_to_the_waiter(evaluator):
+    _, events = date("dev", "zara", RudeTaggingLLM())
+    tags = {e.payload["turn"]: e.payload["private"]["signal_tags"]
+            for e in events if e.type == "turn"}
+    assert tags[1] == [] and tags[2] == []        # before any friction: nothing to notice
+    assert tags[3] == []                          # Dev speaks first after the mix-up: Zara hasn't reacted
+    assert tags[4] == ["RUDE_TO_STAFF"]           # Dev reacted at turn 3, so Zara may notice
+    assert tags[5] == ["RUDE_TO_STAFF"]           # ...and Dev may notice Zara's turn 4
