@@ -259,3 +259,19 @@ def test_reciprocated_disclosure_earns_a_bonus():
     alone = running_chemistry([out(["DISCLOSED"], 0.0), out([], 0.0)])
     matched = running_chemistry([out(["DISCLOSED"], 0.0), out(["DISCLOSED"], 0.0)])
     assert alone == 51 and matched == round(50 + 3 + 1 * (100 - 53) / 50, 1)
+
+
+def test_summary_quoting_a_number_the_code_did_not_compute_falls_back(cast):
+    # A recorded summary can outlive a scoring change; it must never show a stale percentage.
+    turns = date("maya", "pranav", [out(["REPAIR_ATTEMPT"], 0.7), out(["SHARED_LAUGH"], 0.6)] * 4)
+    llm = ScriptedLLM({**yes_votes("st", "maya", "pranav"),
+                       "st/verdict": "Chemistry was a low 16%, despite 59% on paper."})
+    verdict = run(evaluate(cast["maya"], cast["pranav"], turns, llm, "st"))
+    assert "16%" not in verdict.summary and "59% on paper" in verdict.summary
+
+
+def test_quotes_only_accepts_the_real_numbers():
+    from app.evaluator import quotes_only
+    assert quotes_only("94% on paper, 30% chemistry.", (94.0, 29.6))
+    assert quotes_only("No numbers at all.", (94.0, 30.0))
+    assert not quotes_only("A low 16%.", (94.0, 30.0))

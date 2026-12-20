@@ -6,6 +6,7 @@ traced to a turn. The LLM is used for two things only: each twin's yes/no vote (
 own opinion) and a short narration of the verdict.
 """
 
+import re
 from collections import Counter
 
 from pydantic import BaseModel
@@ -305,13 +306,27 @@ def fallback_summary(a: Persona, b: Persona, paper: float, chemistry: float,
             f"date.{reason} {outcome}")
 
 
-async def narrate(facts: str, fallback: str, llm: LLM, call_prefix: str) -> str:
+PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+
+
+def quotes_only(text: str, numbers: tuple[float, ...]) -> bool:
+    """True when every percentage in `text` is one of `numbers` (to the nearest point).
+
+    The LLM narrates numbers it is given; it must never state one the code did not compute. A
+    recorded summary can also outlive a scoring change, and then it would quote a stale number.
+    """
+    return all(any(abs(float(n) - x) <= 1 for x in numbers) for n in PERCENT.findall(text))
+
+
+async def narrate(facts: str, fallback: str, llm: LLM, call_prefix: str,
+                  numbers: tuple[float, ...] = ()) -> str:
     try:
         text = await llm.complete_text(call_id=f"{call_prefix}/verdict", system=SUMMARY_SYSTEM,
                                        messages=[{"role": "user", "content": facts}])
-        return text.strip() or fallback
     except Exception:  # narration is decoration; the verdict's numbers never depend on it
         return fallback
+    text = text.strip()
+    return text if text and quotes_only(text, numbers) else fallback
 
 
 # ---------------------------------------------------------------- the verdict
@@ -329,7 +344,7 @@ async def evaluate(a: Persona, b: Persona, turns: list[dict], llm: LLM, call_pre
     evidence = pick_evidence(turns, {a.id: a.name, b.id: b.name})
     summary = await narrate(summary_facts(a, b, paper, chemistry, clash, evidence, votes),
                             fallback_summary(a, b, paper, chemistry, clash, intro),
-                            llm, call_prefix)
+                            llm, call_prefix, numbers=(paper, chemistry))
     return Verdict(paper_score=paper, chemistry_score=chemistry, clash_type=clash,
                    summary=summary, evidence=evidence, votes=votes, intro_unlocked=intro,
                    metrics=metrics, components=parts)
