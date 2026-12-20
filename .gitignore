@@ -16,3 +16,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Unfinished recording branches (scripts/record.py resumes from these)
+*.partial

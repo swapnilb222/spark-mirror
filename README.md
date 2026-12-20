@@ -1,4 +1,4 @@
-# Blind Mirror
+﻿# Blind Mirror
 
 **Your AI twin goes on the first dates for you.**
 
@@ -50,7 +50,7 @@ What a judge sees in the demo:
    see: both twins' private thoughts, signal tags and a live chemistry chart.
 5. The café gets the order wrong. Both dates **pause**, and the companion asks Maya a casual
    question. Her answer steers her twin when the dates resume.
-6. **Leo: 94% on paper → 16% chemistry, "Mirror Trap"**: they both *called* themselves
+6. **Leo: 94% on paper → 17% chemistry, "Mirror Trap"**: they both *called* themselves
    spontaneous; only he meant it. **Priya: 59% on paper → 94% chemistry, intro unlocked.**
 7. *"Your profile picked Leo. Your twin picked Priya."*
 
