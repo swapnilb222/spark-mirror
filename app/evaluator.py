@@ -356,21 +356,36 @@ def fallback_summary(a: Persona, b: Persona, paper: float, chemistry: float,
             f"date.{reason} {outcome}")
 
 
+NO_CHIP = 2       # FINAL_CHECKPOINT.chips[NO_CHIP] == HUMAN_NO
+
+
+def final_noes(checkpoints: list[dict] | None) -> list[dict]:
+    """Every "No, not for me" at the last check-in, by chip, so free text that means no counts."""
+    return [ans for cp in checkpoints or [] if cp["checkpoint"] == 4 for ans in cp["answers"]
+            if ans.get("chip") == NO_CHIP or ans["answer"] == HUMAN_NO]
+
+
 def humans_who_said_no(a: Persona, b: Persona, checkpoints: list[dict] | None) -> list[str]:
     names = {"a": a.name, "b": b.name}
-    return [names[ans["side"]] for cp in checkpoints or [] if cp["checkpoint"] == 4
-            for ans in cp["answers"] if ans["answer"] == HUMAN_NO]
+    return [names[ans["side"]] for ans in final_noes(checkpoints)]
 
 
 def human_outcome(a: Persona, b: Persona, checkpoints: list[dict] | None, intro: bool) -> str:
     """The decision in plain words, written by code. The narration is recorded once per path,
     but the judge's c4 answer can differ from the recorded one, so the outcome never comes
     from the LLM."""
-    said_no = humans_who_said_no(a, b, checkpoints)
-    if said_no:
-        who = " and ".join(said_no)
-        return (f"{who} said \"{HUMAN_NO}\" at the last check-in, so there is no intro: "
-                f"a human's no always wins over the twins.")
+    noes = final_noes(checkpoints)
+    if noes:
+        names = {"a": a.name, "b": b.name}
+        said = [names[n["side"]] for n in noes if n.get("source") != "timeout"]
+        quiet = [names[n["side"]] for n in noes if n.get("source") == "timeout"]
+        parts = []
+        if said:
+            parts.append(f"{' and '.join(said)} said \"{HUMAN_NO}\" at the last check-in")
+        if quiet:
+            parts.append(f"{' and '.join(quiet)} didn't answer the last check-in, and their twin "
+                         f"answered \"{HUMAN_NO}\" from how the date went")
+        return "; ".join(parts) + ", so there is no intro: a no always wins over the twins' votes."
     return "Intro unlocked." if intro else "No intro this time."
 
 

@@ -12,6 +12,7 @@ from app.db import init_db, load_personas
 from app.main import app, public_events
 from app.models import Persona
 from app.privacy import Mask
+from app.prompts import FINAL_CHECKPOINT
 
 
 @pytest.fixture()
@@ -133,7 +134,8 @@ def test_a_full_date_streams_saves_and_resumes_on_the_human_answer(tmp_path):
     assert "verdict" in kinds
 
     assert db.execute("SELECT COUNT(*) FROM date_turns").fetchone()[0] == 18
-    assert db.execute("SELECT answer FROM checkpoints").fetchone()[0] == "Ask them to fix it, politely"
+    # One row per date, last checkpoint wins; c4 is a decision, so it is stored as its chip.
+    assert db.execute("SELECT answer FROM checkpoints").fetchone()[0] in FINAL_CHECKPOINT.chips
     assert db.execute("SELECT status FROM date_sessions").fetchone()[0] == "done"
 
 
@@ -174,3 +176,34 @@ def test_checkpoint_events_are_masked_before_a_reveal(client):
     assert not re.search(r"\bleo\b", raw)
     assert public["payload"]["answers"][1]["persona_id"] == "m-1234abcd"
     assert "Match A" in public["payload"]["answers"][1]["answer"]
+
+
+# ---------------------------------------------------------------- privacy: beyond the name
+
+def test_partner_secrets_never_reach_the_browser():
+    from app.main import hide_partner_secrets
+    turn = {"type": "turn", "date_id": "d", "payload": {"speaker": "sam", "private": {
+        "dealbreaker_touched": "Smoking"}}}
+    blocked = {"type": "guardrail", "date_id": "d", "payload": {
+        "rule": "personal_info", "speaker": "sam", "original": "I'm @sam.r on Insta",
+        "replacement": "..."}}
+    shake = {"type": "handshake", "date_id": "d", "payload": {"passed": False, "failed_on": "Smoking",
+             "exchanges": [{"asker": "sam", "question": "Not looking for something serious",
+                            "answer": "compatible"}]}}
+    assert hide_partner_secrets(turn, "sam")["payload"]["private"]["dealbreaker_touched"] is None
+    assert "@sam" not in hide_partner_secrets(blocked, "sam")["payload"]["original"]
+    hidden = hide_partner_secrets(shake, "sam")["payload"]
+    assert hidden["failed_on"] is None and "serious" not in hidden["exchanges"][0]["question"]
+    assert turn["payload"]["private"]["dealbreaker_touched"] == "Smoking"   # input untouched
+
+
+def test_own_side_is_not_hidden():
+    from app.main import hide_partner_secrets
+    mine = {"type": "guardrail", "date_id": "d", "payload": {
+        "rule": "no_commitments", "speaker": "maya", "original": "Saturday?", "replacement": "..."}}
+    assert hide_partner_secrets(mine, "sam")["payload"]["original"] == "Saturday?"
+
+
+def test_mask_blanks_the_partners_job_and_city():
+    mask = Mask("leo", "Leo", "Match A", "m-1", ("Photographer", "Melbourne"))
+    assert mask.text("Leo, a photographer from Melbourne") == "Match A, a [private] from [private]"

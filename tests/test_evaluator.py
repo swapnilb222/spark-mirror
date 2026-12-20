@@ -414,3 +414,26 @@ def test_spiral_verdict_explains_itself(cast):
                            checkpoints=all_checkpoints("Maybe, not sure", "Maybe, not sure")))
     assert verdict.clash_type == "ANXIETY_SPIRAL" and not verdict.intro_unlocked
     assert verdict.metrics["plan_rate"] == 0 and verdict.metrics["reassurance_min"] >= 2
+
+
+# ---------------------------------------------------------------- a human's no, in any words
+
+@pytest.mark.parametrize("text", ["no", "No thanks", "nope, not for me", "definitely not",
+                                  "no way", "I don't want to meet them", "not really"])
+def test_free_text_no_at_the_last_checkin_is_no(text):
+    from app.prompts import FINAL_CHECKPOINT, chip_for_answer
+    people = {p["id"]: Persona(**p) for p in load_personas()}
+    assert chip_for_answer(FINAL_CHECKPOINT, text, people["maya"], feel=90) == 2
+
+
+def test_a_no_counts_by_chip_even_when_the_words_differ():
+    from app.evaluator import humans_who_said_no, human_outcome
+    people = {p["id"]: Persona(**p) for p in load_personas()}
+    a, b = people["maya"], people["leo"]
+    cps = [{"checkpoint": 4, "answers": [
+        {"side": "a", "answer": "nah", "chip": 2, "source": "human"},
+        {"side": "b", "answer": "Maybe, not sure", "chip": 1, "source": "persona"}]}]
+    assert humans_who_said_no(a, b, cps) == ["Maya"]
+    timed_out = [{"checkpoint": 4, "answers": [
+        {"side": "a", "answer": "No, not for me", "chip": 2, "source": "timeout"}]}]
+    assert "didn't answer" in human_outcome(a, b, timed_out, intro=False)

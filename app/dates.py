@@ -63,6 +63,10 @@ class DateHub:
     async def _emit(self, event: DateEvent) -> None:
         self._save(event)
         live = self.dates[event.date_id]
+        if event.type == "pause" and live.pending_answer is None:
+            # Open the answer slot before anyone can see the pause: a fast client must never
+            # get a 409 for answering a question it has already been shown.
+            live.pending_answer = asyncio.get_running_loop().create_future()
         async with live.changed:
             live.events.append(event)
             live.changed.notify_all()
@@ -83,7 +87,8 @@ class DateHub:
     async def _ask_human(self, date_id: str, question: str, chips: list[str],
                          timeout_s: float) -> tuple[str, str]:
         live = self.dates[date_id]
-        live.pending_answer = asyncio.get_running_loop().create_future()
+        if live.pending_answer is None or live.pending_answer.done():
+            live.pending_answer = asyncio.get_running_loop().create_future()
         try:
             answer, timed_out = await asyncio.wait_for(live.pending_answer, ABANDONED_RELAY_S)
         except asyncio.TimeoutError:

@@ -443,7 +443,9 @@ CHECKPOINTS: tuple[Checkpoint, ...] = (
         keywords=(
             ("yes", "yeah", "curious", "definitely", "would love", "of course"),  # not "sure"
             ("maybe", "not sure", "unsure", "don't know", "dunno", "perhaps", "kind of"),
-            ("not for me", "nope", "nah", "no thanks", "rather not", "pass", "never"),
+            ("not for me", "nope", "nah", "no thanks", "rather not", "pass", "never",
+             "no way", "don't want", "do not want", "not interested", "definitely not",
+             "not really", "not into"),
         ),
         persona_fields=(),
         steers=False,
@@ -504,6 +506,8 @@ def chip_for_answer(cp: Checkpoint, answer: str, persona: Persona,
         if bare == word:
             return index
     scores = _keyword_scores(normalized, cp)
+    if cp is FINAL_CHECKPOINT and scores[2]:
+        return 2          # any sign of a no counts as no: "definitely not" must never read as yes
     if max(scores) == 0:
         return chip_for_persona(cp, persona, feel)
     return scores.index(max(scores))

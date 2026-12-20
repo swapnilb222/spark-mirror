@@ -226,6 +226,8 @@ class DateRun:
         feel = self.feel(self.a)
         if source == "human" and answer.strip():
             chip = chip_for_answer(cp, answer, self.a, feel)
+            if not cp.steers:     # the final yes/maybe/no is a decision: store it as the chip
+                answer = cp.chips[chip]
         else:
             chip = chip_for_persona(cp, self.a, feel)
             answer, source = cp.chips[chip], "timeout"

@@ -43,10 +43,15 @@ class Mask:
     real_name: str
     alias: str
     anon_id: str
+    hidden: tuple[str, ...] = ()   # other identifying strings (job, city): never shown before a reveal
 
     def text(self, value: str) -> str:
-        """Replace the partner's name (any case, whole word, possessive too) with the alias."""
-        return re.sub(rf"\b{re.escape(self.real_name)}\b", self.alias, value, flags=re.IGNORECASE)
+        """Replace the partner's name (any case, whole word, possessive too) with the alias, and
+        blank out their job and city wherever a twin mentions them."""
+        value = re.sub(rf"\b{re.escape(self.real_name)}\b", self.alias, value, flags=re.IGNORECASE)
+        for secret in self.hidden:
+            value = re.sub(rf"\b{re.escape(secret)}\b", "[private]", value, flags=re.IGNORECASE)
+        return value
 
     def apply(self, value):
         """Walk a JSON-like payload; ids become the opaque id, names become the alias."""
@@ -63,7 +68,8 @@ def masks_for(human: Persona, candidates: list[MatchCandidate]) -> dict[str, Mas
     """Aliases in the order the human sees the list: people they could date first (A, B, ...)."""
     ordered = sorted(candidates, key=lambda c: c.status == "filtered_preferences")
     return {c.persona_id: Mask(c.persona_id, c.name, f"Match {LETTERS[i % 26]}",
-                               opaque_id(human.id, c.persona_id))
+                               opaque_id(human.id, c.persona_id),
+                               tuple(x for x in (c.job, c.city) if x))
             for i, c in enumerate(ordered)}
 
 

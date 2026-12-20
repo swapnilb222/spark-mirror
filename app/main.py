@@ -6,6 +6,7 @@ companion states).
 """
 
 import asyncio
+import copy
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.companion import (CompanionState, build_twin, companion_reply, dispute_trait,
                            load_onboarding, paper_twin_gaps, state_from_persona)
@@ -110,7 +111,7 @@ async def onboarding_stream(persona_id: str):
 
 
 class ChatIn(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=2000)
 
 
 @app.post("/api/companion/{persona_id}/chat")
@@ -126,7 +127,7 @@ async def companion_chat(persona_id: str, body: ChatIn):
 # ---------------------------------------------------------------- twin
 
 class DisputeIn(BaseModel):
-    trait: str
+    trait: str = Field(min_length=1, max_length=200)
 
 
 @app.get("/api/twin/{persona_id}")
@@ -216,12 +217,31 @@ async def dates_stream(ids: str):
     return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
+def hide_partner_secrets(event: dict, partner_id: str) -> dict:
+    """What masking a name can't fix: the partner's dealbreakers and the lines a guardrail
+    blocked (by definition the identifying ones) never reach the human's browser."""
+    event = copy.deepcopy(event)
+    kind, payload = event["type"], event["payload"]
+    if kind == "turn" and payload.get("speaker") == partner_id:
+        payload.get("private", {})["dealbreaker_touched"] = None
+    elif kind == "guardrail" and payload.get("speaker") == partner_id:
+        payload["original"] = "(hidden: it identified them)"
+    elif kind == "handshake":
+        payload["failed_on"] = None
+        for ex in payload.get("exchanges", []):
+            if ex.get("asker") == partner_id:
+                ex["question"] = "One of their dealbreakers"
+    elif kind == "status" and str(payload.get("reason", "")).startswith("Handshake failed"):
+        payload["reason"] = "Didn't pass the dealbreaker check"
+    return event
+
+
 def public_events(event: dict) -> list[dict]:
     """A date event as the human may see it: the partner masked, revealed only on a mutual yes."""
     mask = app.state.date_masks.get(event["date_id"])
     if mask is None:                              # not a browser-started date (tests, CLI)
         return [event]
-    public = mask.apply(event)
+    public = mask.apply(hide_partner_secrets(event, mask.real_id))
     if public["type"] == "status" and "partner" in public["payload"]:
         public["payload"]["partner"] = {"id": mask.anon_id, "name": mask.alias, "city": None}
     events = [public]
