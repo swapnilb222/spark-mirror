@@ -1,11 +1,20 @@
 # Blind Mirror — Code Olympics Winter 2026
 
-Living design doc. Updated as decisions are made in conversation. **Status (19 Dec): LLM, scoring, companion committed. API (`app/main.py`, `app/dates.py`) written + tested, waiting to commit with the engine. Engine + UI agents still running. Next: record replays, then end-to-end in the browser.**
+Living design doc. Updated as decisions are made in conversation. **Status (19 Dec, evening): all five modules + API + UI committed; 200+ tests green. Recording replays now (`scripts/record.py`). Next: end-to-end in the browser against replay, README, video.**
+
+**Git rule: never add a Claude co-author trailer or any Claude attribution to commits or PRs.**
 
 ## Commands
 - Setup: `python -m venv .venv` then `.venv\Scripts\python -m pip install -r requirements.txt`
 - Run: `.venv\Scripts\python -m uvicorn app.main:app --reload` → http://127.0.0.1:8000
 - Test: `.venv\Scripts\python -m pytest -q`
+- One live date in the terminal: `.venv\Scripts\python -m app.cli date maya leo [--answer 0|1|2|auto] [--turns N]`
+- Record replays: `.venv\Scripts\python scripts\record.py maya [--branches 0,1,2] [--model ...]`
+  (resumable; complete branches → `data/recordings/<human>.json`, partial → `<human>.partial`).
+  Never record tuning runs into `data/recordings/` — replay merges every `*.json` there.
+- Call ids: `maya-leo/turn-01/maya`, `maya-leo/turn-02/leo`, then (relay answered before A's turn 3)
+  `maya-leo/b0/turn-03/maya` … `maya-leo/b0/vote/maya`, `maya-leo/b0/verdict`. Replay falls back to
+  another recorded branch when the chosen one is missing.
 The Gemini notes (`blind-mirror-ai-dating-app-discussion-notes.md`) are background only; this file wins.
 
 ## Hackathon constraints (from the brief)

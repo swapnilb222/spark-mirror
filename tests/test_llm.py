@@ -300,3 +300,34 @@ def test_get_llm_uses_live_with_mode_and_key(isolated_env):
     isolated_env.setenv("LLM_MODEL", "some/model")
     provider = llm.get_llm()
     assert isinstance(provider, LiveProvider) and provider.model == "some/model"
+
+
+# ---------------------------------------------------------------- recording branches + replay fallback
+
+def test_recorder_reuses_earlier_replies_without_calling_the_model():
+    class Exploding(llm.BaseProvider):
+        mode = "live"
+
+        async def _raw_completion(self, *args, **kwargs):
+            raise AssertionError("the model must not be called for a reused call_id")
+
+    recorder = Recorder(Exploding(), reuse={"a-b/turn-01/a": '{"internal_thought": "t", "speech": "hi"}'})
+    out = asyncio.run(recorder.complete_json(call_id="a-b/turn-01/a", system="s", messages=[],
+                                             schema=TurnOutput))
+    assert out.speech == "hi"
+    assert "a-b/turn-01/a" in recorder.recording        # saved again with the new branch
+
+
+def test_replay_follows_a_recorded_branch_when_the_chosen_one_is_missing():
+    recorded = {"a-b/b0/turn-03/a": '{"internal_thought": "t", "speech": "branch zero"}'}
+    replay = ReplayProvider(recorded)
+    out = asyncio.run(replay.complete_json(call_id="a-b/b2/turn-03/a", system="s", messages=[],
+                                           schema=TurnOutput))
+    assert out.speech == "branch zero"
+
+
+def test_replay_still_misses_calls_outside_any_branch():
+    replay = ReplayProvider({"a-b/b0/turn-03/a": "{}"})
+    with pytest.raises(ReplayMissError):
+        asyncio.run(replay.complete_json(call_id="a-b/turn-01/a", system="s", messages=[],
+                                         schema=TurnOutput))

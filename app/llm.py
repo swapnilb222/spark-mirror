@@ -405,15 +405,22 @@ class Recorder(BaseProvider):
     """Wraps a provider and keeps `call_id -> raw reply`. Raw, not parsed: replay then goes
     through the very same parsing code, so it cannot drift from what happened live."""
 
-    def __init__(self, inner: BaseProvider):
+    def __init__(self, inner: BaseProvider, reuse: dict[str, str] | None = None):
+        """`reuse`: replies recorded earlier. Those calls are answered from it instead of the
+        model, so a new relay branch continues the *same* first turns it was recorded with (and
+        costs no quota for them), and a run cut short by the daily limit can resume later."""
         self.inner = inner
         self.mode = inner.mode
+        self.reuse = dict(reuse or {})
         self.recording: dict[str, str] = {}
 
     async def _raw_completion(self, call_id: str, system: str, messages: list[dict], *,
                               temperature: float, json_mode: bool) -> str:
-        raw = await self.inner._raw_completion(call_id, system, messages,
-                                               temperature=temperature, json_mode=json_mode)
+        if call_id in self.reuse:
+            raw = self.reuse[call_id]
+        else:
+            raw = await self.inner._raw_completion(call_id, system, messages,
+                                                   temperature=temperature, json_mode=json_mode)
         self.recording[call_id] = raw
         return raw
 
@@ -452,10 +459,24 @@ class ReplayProvider(BaseProvider):
 
     async def _raw_completion(self, call_id: str, system: str, messages: list[dict], *,
                               temperature: float, json_mode: bool) -> str:
-        try:
-            return self.recordings[call_id]
-        except KeyError:
-            raise ReplayMissError(self._miss_message(call_id)) from None
+        for candidate in self._branch_candidates(call_id):
+            if candidate in self.recordings:
+                return self.recordings[candidate]
+        raise ReplayMissError(self._miss_message(call_id))
+
+    def _branch_candidates(self, call_id: str) -> list[str]:
+        """The call itself, then the same call on other relay branches (b0, b1, ...).
+
+        A judge may pick an answer whose branch was never recorded (the free tier limits how
+        many we can record). The date then follows the first recorded branch rather than
+        stopping. Branches are only ever saved complete, and every call of a date tries them
+        in the same order, so the fallback stays on one coherent branch.
+        """
+        match = _BRANCH.search(call_id)
+        if not match:
+            return [call_id]
+        others = [f"/b{i}/" for i in range(10) if f"/b{i}/" != match.group(0)]
+        return [call_id] + [call_id.replace(match.group(0), b, 1) for b in others]
 
     def _miss_message(self, call_id: str) -> str:
         if not self.recordings:
@@ -466,6 +487,9 @@ class ReplayProvider(BaseProvider):
         hint = f" Closest recorded: {', '.join(close)}." if close else ""
         return (f"no recording for call_id '{call_id}' ({len(self.recordings)} calls loaded)."
                 f"{hint}")
+
+
+_BRANCH = re.compile(r"/b\d/")
 
 
 def _read_recording(path: Path) -> dict[str, str]:
