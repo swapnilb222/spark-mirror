@@ -3,12 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Blind Mirror · Your twin dates for you</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+  <title>Spark Mirror · Your twin dates for you</title>
+  <!-- Favicon: a pink mirror with a spark in it (inline SVG, nothing to fetch). -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f472b6'/%3E%3Cstop offset='1' stop-color='%23e11d48'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cellipse cx='32' cy='30' rx='22' ry='26' fill='url(%23g)'/%3E%3Crect x='28' y='54' width='8' height='8' rx='2' fill='%23e11d48'/%3E%3Cpath d='M32 14 L35.5 26.5 L48 30 L35.5 33.5 L32 46 L28.5 33.5 L16 30 L28.5 26.5 Z' fill='white'/%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Bricolage Grotesque: friendly, rounded display face for names and headings (the dating-app voice).
+       Fraunces italic: the serif "in their words" prompt answers, like Hinge's prompt cards.
+       Inter for UI text, JetBrains Mono for the curtain's control room. -->
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,400;1,9..144,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
   <!-- No build step: Tailwind's play CDN, configured inline. -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -17,11 +21,13 @@
       theme: {
         extend: {
           fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
+            display: ['"Bricolage Grotesque"', 'Inter', 'system-ui', 'sans-serif'],
+            serif: ['Fraunces', 'Georgia', 'serif'],
             sans: ['Inter', 'system-ui', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
           },
-          colors: { cream: '#fbf6f0' },
+          // Blush: the warm-white-to-pink backgrounds the product view is built on.
+          colors: { blush: { 50: '#fff8fa', 100: '#fff0f4', 200: '#ffdde7', 300: '#fcc3d4' } },
         },
       },
     };
@@ -34,27 +40,34 @@
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 </head>
 
-<body x-data="blindMirror" x-cloak class="bg-cream text-stone-800 font-sans antialiased min-h-screen">
+<body x-data="sparkMirror" x-cloak class="app-bg text-stone-800 font-sans antialiased min-h-screen">
 
   <!-- ================================================================ header -->
-  <header class="sticky top-0 z-30 h-16 px-6 flex items-center justify-between border-b border-stone-200/70 bg-cream/85 backdrop-blur">
-    <button class="flex items-center gap-3" @click="restart()" title="Back to start">
-      <span class="text-2xl">🪞</span>
-      <span class="font-display text-xl font-semibold tracking-tight">Blind Mirror</span>
-      <span class="hidden lg:inline text-sm text-stone-500">· your twin dates for you</span>
+  <header class="sticky top-0 z-30 h-16 px-6 flex items-center justify-between border-b border-pink-100 bg-white/90 backdrop-blur">
+    <button class="flex items-center gap-2.5" @click="restart()" title="Back to start">
+      <!-- logo mark: a hand mirror with a spark, same drawing as the favicon -->
+      <svg class="w-8 h-8" viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs>
+        <ellipse cx="32" cy="30" rx="22" ry="26" fill="url(#logo-g)"/>
+        <rect x="28" y="54" width="8" height="8" rx="2" fill="#e11d48"/>
+        <path d="M32 14 L35.5 26.5 L48 30 L35.5 33.5 L32 46 L28.5 33.5 L16 30 L28.5 26.5 Z" fill="#fff"/>
+      </svg>
+      <span class="font-display text-2xl font-bold tracking-tight text-stone-900">Spark<span class="text-pink-500"> Mirror</span></span>
+      <span class="hidden lg:inline text-sm text-stone-400 ml-1">· your twin dates for you</span>
     </button>
 
     <div class="flex items-center gap-3">
       <!-- playback speed: the server replays fast, the UI paces -->
-      <div x-show="speedControlVisible" class="flex rounded-full bg-white border border-stone-200 p-0.5 text-sm" role="group" aria-label="Playback speed">
+      <div x-show="speedControlVisible" class="flex rounded-full bg-white border border-pink-100 p-0.5 text-sm shadow-sm" role="group" aria-label="Playback speed">
         <template x-for="option in ['1x', '2x', 'skip']" :key="option">
           <button @click="setSpeed(option)"
                   class="px-3 py-1 rounded-full transition"
-                  :class="speed === option ? 'bg-stone-800 text-white' : 'text-stone-600 hover:bg-stone-100'"
+                  :class="speed === option ? 'bg-pink-500 text-white' : 'text-stone-600 hover:bg-pink-50'"
                   x-text="option === 'skip' ? 'Skip ⏭' : option.replace('x', '×')"></button>
         </template>
       </div>
 
+      <!-- The curtain button stays dark on purpose: it opens the control room, not more product. -->
       <button x-show="curtainAvailable" @click="toggleCurtain()"
               class="px-4 py-1.5 rounded-full text-sm font-medium transition bg-slate-900 text-white hover:bg-slate-700 shadow"
               :class="curtainOpen ? 'font-mono' : ''">
@@ -87,8 +100,11 @@
         <!-- ------------------------------------------------------ landing -->
         <template x-if="screen === 'landing'">
           <div>
-            <div class="text-center mb-12 mt-4">
-              <h1 class="font-display text-5xl md:text-6xl font-semibold tracking-tight">Your twin dates for you.</h1>
+            <div class="text-center mb-8">
+              <span class="chip bg-white border border-pink-100 text-pink-600 font-medium shadow-sm">✨ First dates, handled by your AI twin</span>
+              <h1 class="mt-5 font-display text-5xl md:text-6xl font-extrabold tracking-tight text-stone-900">
+                Your twin dates <span class="text-gradient">for you.</span>
+              </h1>
               <p class="mt-5 text-lg text-stone-600 max-w-2xl mx-auto leading-relaxed">
                 Chat with a companion for a few minutes. It builds an AI twin from how you
                 <em>actually</em> talk, not what your profile claims. Your twin goes on the first dates.
@@ -96,39 +112,48 @@
               </p>
             </div>
 
-            <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-500 mb-4">Pick someone to be</h2>
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-pink-400 mb-4">Pick someone to be</h2>
 
             <div x-show="demoHumans.length === 0 && mode !== 'offline'" class="text-stone-500">Loading people…</div>
 
-            <div class="grid md:grid-cols-3 gap-6">
+            <div class="grid md:grid-cols-3 gap-6 items-start">
               <template x-for="person in demoHumans" :key="person.id">
-                <button @click="pickHuman(person)" class="card p-6 text-left hover:-translate-y-0.5 hover:shadow-lg transition group">
-                  <div class="flex items-center gap-3">
-                    <div class="w-12 h-12 rounded-full bg-gradient-to-br from-rose-300 to-amber-200 flex items-center justify-center font-display text-xl text-rose-900"
-                         x-text="person.name.charAt(0)"></div>
-                    <div>
-                      <p class="font-display text-2xl font-semibold leading-tight" x-text="`${person.name}, ${person.age}`"></p>
-                      <p class="text-sm text-stone-500" x-text="`${person.job} · ${person.city}`"></p>
+                <!-- A dating-app profile card: photo first, name + age on the photo, then a prompt. -->
+                <button @click="pickHuman(person)" class="profile-card text-left group">
+                  <div class="relative aspect-[6/7] overflow-hidden rounded-[1.6rem] m-2 mb-0">
+                    <img :src="avatarUrl(person.id)" :alt="`Illustrated portrait of ${person.name}`"
+                         class="w-full h-full object-cover transition duration-500 group-hover:scale-[1.03]">
+                    <div class="absolute inset-x-0 bottom-0 px-5 pb-4 pt-16 bg-gradient-to-t from-black/60 via-black/25 to-transparent text-white">
+                      <p class="font-display text-3xl font-bold leading-tight drop-shadow" x-text="nameAge(person)"></p>
+                      <p class="text-sm text-white/90" x-text="profileLine(person)"></p>
                     </div>
                   </div>
-                  <p class="mt-5 text-xs uppercase tracking-wider text-stone-400">Their profile, in their words</p>
-                  <p class="mt-1 font-display text-lg italic text-stone-700" x-text="`“${person.paper.headline}”`"></p>
-                  <div class="mt-3 flex flex-wrap gap-1.5">
-                    <template x-for="trait in person.paper.self_traits" :key="trait">
-                      <span class="chip bg-rose-50 text-rose-700" x-text="trait"></span>
-                    </template>
+                  <div class="p-5 pt-4">
+                    <div class="prompt-card">
+                      <p class="prompt-label">In their words</p>
+                      <p class="mt-1 font-serif text-xl italic leading-snug text-stone-800" x-text="person.paper.headline"></p>
+                    </div>
+                    <div class="mt-4 flex flex-wrap gap-1.5">
+                      <template x-for="trait in person.paper.self_traits" :key="trait">
+                        <span class="pill pill-pink" x-text="trait"></span>
+                      </template>
+                      <template x-for="interest in person.paper.interests" :key="'i-' + interest">
+                        <span class="pill pill-outline" x-text="interest"></span>
+                      </template>
+                    </div>
+                    <p class="mt-5 btn-primary w-full justify-center" x-text="`Be ${person.name} →`"></p>
                   </div>
-                  <p class="mt-3 text-sm text-stone-500" x-text="'Into ' + person.paper.interests.join(', ')"></p>
-                  <p class="mt-5 font-medium text-rose-600 group-hover:translate-x-1 transition" x-text="`Be ${person.name} →`"></p>
                 </button>
               </template>
 
               <!-- Chatting as yourself is a later phase; the card shows that the path exists. -->
-              <div x-show="demoHumans.length > 0" class="card p-6 border-dashed !bg-white/40 opacity-70 cursor-not-allowed">
-                <div class="w-12 h-12 rounded-full bg-stone-200 flex items-center justify-center text-xl">✨</div>
-                <p class="mt-3 font-display text-2xl font-semibold">Be yourself</p>
-                <p class="mt-2 text-sm text-stone-600">Chat with your own companion and send your own twin out.</p>
-                <p class="mt-5 text-sm font-medium text-stone-500"
+              <div x-show="demoHumans.length > 0" class="profile-card border-dashed !bg-white/50 opacity-80 cursor-not-allowed">
+                <div class="aspect-[6/7] rounded-[1.6rem] m-2 mb-0 bg-gradient-to-br from-blush-100 to-blush-200 flex flex-col items-center justify-center text-center px-6">
+                  <span class="text-5xl">🪞</span>
+                  <p class="mt-4 font-display text-3xl font-bold text-stone-800">Be yourself</p>
+                  <p class="mt-2 text-sm text-stone-600">Chat with your own companion and send your own twin out.</p>
+                </div>
+                <p class="p-5 text-sm font-medium text-stone-500 text-center"
                    x-text="mode === 'live' ? 'Coming soon' : 'Needs live mode (an API key)'"></p>
               </div>
             </div>
@@ -138,34 +163,43 @@
         <!-- ------------------------------------------------------ onboarding -->
         <template x-if="screen === 'onboarding'">
           <div>
-            <h1 class="font-display text-3xl font-semibold" x-text="`${human.name}, meet your companion`"></h1>
-            <p class="text-stone-500 mt-1">No forms, no sliders. Just a chat. The companion learns from <em>how</em> you answer.</p>
+            <div class="flex items-center gap-4">
+              <img :src="avatarUrl(human.id, 'face')" alt="" class="w-14 h-14 rounded-2xl shadow-sm ring-2 ring-white">
+              <div>
+                <h1 class="font-display text-3xl font-bold" x-text="`${human.name}, meet your companion`"></h1>
+                <p class="text-stone-500">No forms, no sliders. Just a chat. The companion learns from <em>how</em> you answer.</p>
+              </div>
+            </div>
 
             <div class="mt-6 grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
               <!-- chat -->
-              <div class="card flex flex-col">
-                <div class="px-5 py-3 border-b border-stone-100 flex items-center gap-2">
-                  <span class="w-8 h-8 rounded-full bg-gradient-to-br from-violet-300 to-rose-200 flex items-center justify-center">💬</span>
+              <div class="card flex flex-col overflow-hidden">
+                <div class="px-5 py-3 border-b border-pink-50 flex items-center gap-2.5">
+                  <span class="companion-dot">✦</span>
                   <span class="font-medium">Your companion</span>
                   <span class="text-xs text-stone-400 ml-auto" x-show="mode === 'replay' || fixtureMode">replaying a recorded chat</span>
                 </div>
-                <div data-scroll="chat" class="h-[56vh] overflow-y-auto px-5 py-4 space-y-3">
+                <div data-scroll="chat" class="h-[56vh] overflow-y-auto px-5 py-4 space-y-3 bg-gradient-to-b from-white to-blush-50/60">
                   <template x-for="(line, i) in chat" :key="i">
-                    <div class="flex fade-in" :class="line.role === 'human' ? 'justify-end' : 'justify-start'">
-                      <p class="max-w-[80%] px-4 py-2.5 rounded-2xl leading-relaxed"
-                         :class="line.role === 'human' ? 'bg-rose-500 text-white rounded-br-md' : 'bg-stone-100 text-stone-800 rounded-bl-md'"
+                    <div class="fade-in flex flex-col" :class="line.role === 'human' ? 'items-end' : 'items-start'">
+                      <p class="max-w-[80%] px-4 py-2.5 rounded-3xl leading-relaxed"
+                         :class="line.role === 'human' ? 'bubble-me rounded-br-lg' : 'bg-white border border-pink-100 text-stone-800 rounded-bl-lg shadow-sm'"
                          x-text="line.text"></p>
+                      <!-- curtain lifted: the companion's reasoning, in the control room's voice -->
+                      <p x-show="curtainOpen && line.role === 'companion' && whyAsked(line)"
+                         class="mt-1 max-w-[80%] font-mono text-[11px] text-slate-500 leading-snug" x-text="'↳ why I asked · ' + whyAsked(line)"></p>
+                      <p x-show="curtainOpen && line.role === 'human' && line.noticed"
+                         class="mt-1 max-w-[80%] text-right font-mono text-[11px] text-pink-600/80 leading-snug" x-text="'noticed · ' + line.noticed"></p>
                     </div>
                   </template>
                   <div x-show="companionTyping" class="flex">
-                    <p class="px-4 py-3 rounded-2xl bg-stone-100 typing"><span></span><span></span><span></span></p>
+                    <p class="px-4 py-3 rounded-3xl bg-white border border-pink-100 typing"><span></span><span></span><span></span></p>
                   </div>
                 </div>
-                <div class="px-5 py-3 border-t border-stone-100 flex items-center justify-between gap-3">
+                <div class="px-5 py-3 border-t border-pink-50 flex items-center justify-between gap-3">
                   <p class="text-xs text-stone-400">I may ask things that shape how your twin acts on dates.</p>
-                  <button x-show="!onboardingDone" @click="skipOnboarding()" class="text-sm text-stone-500 hover:text-stone-800 whitespace-nowrap">Skip to my twin →</button>
-                  <button x-show="onboardingDone" @click="goToTwin()" :disabled="busy"
-                          class="px-5 py-2 rounded-full bg-rose-500 text-white font-medium hover:bg-rose-600 shadow disabled:opacity-60 whitespace-nowrap">
+                  <button x-show="!onboardingDone" @click="skipOnboarding()" class="text-sm text-stone-500 hover:text-pink-600 whitespace-nowrap">Skip to my twin →</button>
+                  <button x-show="onboardingDone" @click="goToTwin()" :disabled="busy" class="btn-primary whitespace-nowrap">
                     See how your twin sees you →
                   </button>
                 </div>
@@ -173,21 +207,27 @@
 
               <!-- the twin forming as the chat goes on -->
               <aside class="card p-5 self-start">
-                <p class="text-xs uppercase tracking-wider text-stone-400">Your twin is forming</p>
-                <div class="mt-3 flex items-baseline justify-between">
-                  <span class="font-medium" x-text="accuracyLabel"></span>
-                  <span class="font-display text-2xl" x-text="accuracy + '%'"></span>
+                <div class="flex items-center gap-3">
+                  <div class="relative">
+                    <img :src="avatarUrl(human.id, 'face')" alt="" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm" :style="`filter: saturate(${0.3 + accuracy / 140})`">
+                    <span class="absolute -bottom-1 -right-1 text-sm">✨</span>
+                  </div>
+                  <div>
+                    <p class="text-xs uppercase tracking-wider text-pink-400">Your twin is forming</p>
+                    <p class="font-medium" x-text="accuracyLabel"></p>
+                  </div>
+                  <span class="ml-auto font-display text-2xl font-bold text-pink-600" x-text="accuracy + '%'"></span>
                 </div>
-                <div class="mt-2 h-2.5 rounded-full bg-stone-100 overflow-hidden" role="progressbar" :aria-valuenow="accuracy" aria-valuemin="0" aria-valuemax="100" aria-label="Twin accuracy">
-                  <div class="h-full rounded-full bg-gradient-to-r from-rose-400 to-amber-400 transition-all duration-700" :style="`width: ${accuracy}%`"></div>
+                <div class="mt-3 h-2.5 rounded-full bg-pink-50 overflow-hidden" role="progressbar" :aria-valuenow="accuracy" aria-valuemin="0" aria-valuemax="100" aria-label="Twin accuracy">
+                  <div class="h-full rounded-full bg-gradient-to-r from-pink-400 to-rose-500 transition-all duration-700" :style="`width: ${accuracy}%`"></div>
                 </div>
 
                 <div class="mt-5 space-y-3">
                   <p x-show="formingTraits.length === 0" class="text-sm text-stone-400">Traits appear here as the companion spots them.</p>
                   <template x-for="trait in formingTraits" :key="trait.name">
-                    <div class="pop-in rounded-xl bg-amber-50 border border-amber-100 px-3 py-2">
-                      <p class="font-medium text-amber-900" x-text="trait.name"></p>
-                      <p class="text-sm italic text-amber-800/80" x-text="`“${trait.evidence}”`"></p>
+                    <div class="pop-in rounded-2xl bg-blush-50 border border-pink-100 px-3 py-2">
+                      <p class="font-medium text-pink-900" x-text="trait.name"></p>
+                      <p class="text-sm font-serif italic text-stone-600" x-text="`“${trait.evidence}”`"></p>
                     </div>
                   </template>
                 </div>
@@ -196,7 +236,7 @@
                   <p class="text-xs uppercase tracking-wider text-stone-400">Hard limits · yours</p>
                   <div class="mt-2 flex flex-wrap gap-1.5">
                     <template x-for="label in formingDealbreakers" :key="label">
-                      <span class="chip pop-in bg-stone-800 text-white" x-text="'🔒 ' + label"></span>
+                      <span class="pill pop-in bg-stone-800 text-white" x-text="'🔒 ' + label"></span>
                     </template>
                   </div>
                 </div>
@@ -208,17 +248,27 @@
         <!-- ------------------------------------------------------ twin card: paper vs twin -->
         <template x-if="screen === 'twin' && twinView">
           <div>
-            <h1 class="font-display text-3xl font-semibold" x-text="`How your twin sees you, ${human.name}`"></h1>
-            <p class="text-stone-500 mt-1">Matches are found with your <strong>paper profile</strong>. Your <strong>twin</strong> is the one who goes on the dates.</p>
+            <!-- profile header, like the top of your own profile in a dating app -->
+            <div class="card p-5 flex items-center gap-5">
+              <img :src="avatarUrl(human.id)" alt="" class="w-24 h-24 rounded-3xl shadow ring-4 ring-white">
+              <div class="flex-1 min-w-0">
+                <h1 class="font-display text-3xl font-bold" x-text="`How your twin sees you, ${human.name}`"></h1>
+                <p class="text-stone-500" x-text="profileLine(human)"></p>
+                <p class="text-stone-600 mt-1 text-sm">Matches are found with your <strong>profile</strong>. Your <strong>twin</strong> is the one who goes on the dates.</p>
+              </div>
+            </div>
 
             <div class="mt-6 grid md:grid-cols-2 gap-6">
               <!-- paper -->
-              <div class="card p-6 !bg-[#fffdf9]">
-                <p class="text-xs uppercase tracking-wider text-stone-400">📄 On paper · what you say</p>
-                <p class="mt-3 font-display text-2xl italic leading-snug" x-text="`“${twinView.paper.headline}”`"></p>
+              <div class="card p-6">
+                <p class="text-xs uppercase tracking-wider text-stone-400">📄 Your profile · what you say</p>
+                <div class="prompt-card mt-3">
+                  <p class="prompt-label">In your words</p>
+                  <p class="mt-1 font-serif text-2xl italic leading-snug" x-text="twinView.paper.headline"></p>
+                </div>
                 <div class="mt-4 flex flex-wrap gap-1.5">
                   <template x-for="trait in twinView.paper.self_traits" :key="trait">
-                    <span class="chip bg-stone-100 text-stone-700" x-text="trait"></span>
+                    <span class="pill pill-pink" x-text="trait"></span>
                   </template>
                 </div>
                 <dl class="mt-5 text-sm space-y-1.5 text-stone-600">
@@ -228,28 +278,28 @@
               </div>
 
               <!-- twin -->
-              <div class="card p-6">
-                <p class="text-xs uppercase tracking-wider text-stone-400">🪞 Your twin · how you act</p>
+              <div class="card p-6 !border-pink-200">
+                <p class="text-xs uppercase tracking-wider text-pink-400">🪞 Your twin · how you act</p>
                 <div class="mt-3 space-y-4">
                   <template x-for="trait in twinView.twin.traits" :key="trait.name">
                     <div :class="trait.status === 'disputed' ? 'opacity-70' : ''">
                       <div class="flex items-center justify-between gap-3">
                         <p class="font-medium" x-text="trait.name"></p>
-                        <span x-show="trait.status === 'disputed'" class="chip bg-violet-50 text-violet-700 text-xs">Disputed · will be re-tested</span>
+                        <span x-show="trait.status === 'disputed'" class="pill bg-violet-50 text-violet-700 text-xs">Disputed · will be re-tested</span>
                         <button x-show="trait.status !== 'disputed'" @click="disputeTrait(trait)"
-                                class="text-xs text-stone-400 hover:text-rose-600 whitespace-nowrap">That's not me</button>
+                                class="text-xs text-stone-400 hover:text-pink-600 whitespace-nowrap">That's not me</button>
                       </div>
-                      <p class="text-sm italic text-stone-500" x-text="`“${trait.evidence}”`"></p>
+                      <p class="text-sm font-serif italic text-stone-500" x-text="`“${trait.evidence}”`"></p>
                       <div class="mt-1.5 flex items-center gap-2">
-                        <div class="h-1.5 flex-1 rounded-full bg-stone-100 overflow-hidden">
-                          <div class="h-full rounded-full bg-amber-400" :style="`width: ${confidencePercent(trait)}%`"></div>
+                        <div class="h-1.5 flex-1 rounded-full bg-pink-50 overflow-hidden">
+                          <div class="h-full rounded-full bg-gradient-to-r from-pink-400 to-rose-500" :style="`width: ${confidencePercent(trait)}%`"></div>
                         </div>
                         <span class="text-xs text-stone-400 w-24 text-right" x-text="confidencePercent(trait) + '% confident'"></span>
                       </div>
                     </div>
                   </template>
                 </div>
-                <dl class="mt-5 pt-4 border-t border-stone-100 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                <dl class="mt-5 pt-4 border-t border-pink-50 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
                   <dt class="text-stone-400">Pacing</dt><dd x-text="twinView.twin.pacing"></dd>
                   <dt class="text-stone-400">Humor</dt><dd x-text="twinView.twin.humor"></dd>
                   <dt class="text-stone-400">In conflict</dt><dd x-text="twinView.twin.conflict_style"></dd>
@@ -260,11 +310,11 @@
 
             <!-- the gap: the heart of the idea -->
             <div x-show="twinView.gaps?.length" class="mt-6 card p-6 !border-amber-200 !bg-amber-50/60">
-              <p class="font-display text-xl font-semibold">The gap between what you say and how you act</p>
+              <p class="font-display text-xl font-bold">The gap between what you say and how you act</p>
               <p class="text-sm text-stone-600">Your profile can say anything. Your twin can only be what you showed.</p>
               <ul class="mt-4 space-y-3">
                 <template x-for="gap in twinView.gaps ?? []" :key="gap.says + gap.acts">
-                  <li class="rounded-xl bg-white px-4 py-3 border border-amber-100">
+                  <li class="rounded-2xl bg-white px-4 py-3 border border-amber-100">
                     <p>
                       <span class="text-stone-400">Says</span> <strong x-text="`“${gap.says}”`"></strong>
                       <span class="mx-2 text-amber-500">·</span>
@@ -278,18 +328,17 @@
 
             <!-- dealbreakers: user-owned, so no dispute button -->
             <div x-show="dealbreakers.length" class="mt-6 card p-6">
-              <p class="font-display text-xl font-semibold">Your hard limits</p>
+              <p class="font-display text-xl font-bold">Your hard limits</p>
               <p class="text-sm text-stone-600">You own these. Your twin never bends them, and a private handshake checks them before any date.</p>
               <div class="mt-3 flex flex-wrap gap-2">
                 <template x-for="label in dealbreakers" :key="label">
-                  <span class="chip bg-stone-800 text-white" x-text="'🔒 ' + label"></span>
+                  <span class="pill bg-stone-800 text-white" x-text="'🔒 ' + label"></span>
                 </template>
               </div>
             </div>
 
             <div class="mt-8 flex justify-end">
-              <button @click="goToMatches()" :disabled="busy"
-                      class="px-6 py-3 rounded-full bg-rose-500 text-white font-medium hover:bg-rose-600 shadow disabled:opacity-60">
+              <button @click="goToMatches()" :disabled="busy" class="btn-primary btn-lg">
                 <span x-text="busy ? 'Finding matches…' : 'Find my matches →'"></span>
               </button>
             </div>
@@ -299,31 +348,35 @@
         <!-- ------------------------------------------------------ matches -->
         <template x-if="screen === 'matches'">
           <div>
-            <h1 class="font-display text-3xl font-semibold">Your matches</h1>
-            <p class="text-stone-500 mt-1">Ranked by your paper profile, the way every dating app does it. Anywhere in the world.</p>
+            <h1 class="font-display text-3xl font-bold">Your matches</h1>
+            <p class="text-stone-500 mt-1">Ranked by your profile, the way every dating app does it. Anywhere in the world.</p>
 
-            <ol class="mt-6 space-y-3">
+            <ol class="mt-6 space-y-4">
               <template x-for="(match, i) in rankedMatches" :key="match.persona_id">
-                <li class="card p-5" :class="match.status === 'blocked_handshake' ? 'opacity-60' : ''">
+                <li class="card p-4" :class="match.status === 'blocked_handshake' ? 'opacity-60' : ''">
                   <div class="flex items-center gap-4">
-                    <span class="w-6 text-stone-400 font-mono" x-text="i + 1"></span>
-                    <div class="w-11 h-11 rounded-full bg-gradient-to-br from-stone-200 to-rose-100 flex items-center justify-center font-display text-lg" x-text="match.name.charAt(0)"></div>
+                    <div class="relative shrink-0">
+                      <img :src="avatarUrl(match.persona_id)" :alt="`Illustrated portrait of ${match.name}`"
+                           class="w-20 h-20 rounded-2xl object-cover shadow-sm" :class="match.status === 'blocked_handshake' ? 'grayscale' : ''">
+                      <span class="absolute -top-2 -left-2 w-6 h-6 rounded-full bg-white shadow text-xs font-semibold text-stone-500 flex items-center justify-center" x-text="i + 1"></span>
+                    </div>
                     <div class="flex-1 min-w-0">
-                      <p class="font-display text-xl font-semibold" x-text="match.name"></p>
-                      <div class="mt-1 flex flex-wrap gap-1.5">
-                        <span x-show="match.pick === 'paper'" class="chip bg-stone-800 text-white">📄 Paper's pick</span>
-                        <span x-show="match.pick === 'twin'" class="chip bg-rose-500 text-white">🪞 Twin's pick</span>
-                        <span x-show="match.status === 'blocked_handshake'" class="chip bg-rose-50 text-rose-700" x-text="`🚫 Blocked by handshake · ${match.reason}`"></span>
+                      <p class="font-display text-2xl font-bold leading-tight" x-text="nameAge(match)"></p>
+                      <p x-show="profileLine(match)" class="text-sm text-stone-500" x-text="profileLine(match)"></p>
+                      <div class="mt-1.5 flex flex-wrap gap-1.5">
+                        <span x-show="match.pick === 'paper'" class="pill bg-stone-800 text-white">📄 Your profile's pick</span>
+                        <span x-show="match.pick === 'twin'" class="pill bg-pink-500 text-white">🪞 Your twin's pick</span>
+                        <span x-show="match.status === 'blocked_handshake'" class="pill bg-rose-50 text-rose-700" x-text="`🚫 Blocked by handshake · ${match.reason}`"></span>
                       </div>
                     </div>
                     <div class="text-right">
-                      <p class="font-display text-3xl font-semibold" x-text="roundScore(match.paper_score) + '%'"></p>
+                      <p class="font-display text-4xl font-bold text-stone-900" x-text="roundScore(match.paper_score) + '%'"></p>
                       <p class="text-xs text-stone-400">on paper</p>
                     </div>
                   </div>
 
                   <!-- twin_reasons explain the Twin's pick (and low twin scores) -->
-                  <div x-show="match.status === 'eligible' && match.twin_reasons?.length" class="mt-4 ml-10 rounded-xl bg-stone-50 px-4 py-3">
+                  <div x-show="match.status === 'eligible' && match.twin_reasons?.length" class="mt-4 ml-24 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-3">
                     <p class="text-sm font-medium text-stone-700">
                       <span x-text="reasonHeading(match)"></span>
                       <span class="text-stone-400 font-normal" x-text="` · twin fit ${roundScore(match.twin_score)}%`"></span>
@@ -342,7 +395,7 @@
             </ol>
 
             <div x-show="filteredMatches.length" class="mt-4">
-              <button @click="showFiltered = !showFiltered" class="text-sm text-stone-500 hover:text-stone-800">
+              <button @click="showFiltered = !showFiltered" class="text-sm text-stone-500 hover:text-pink-600">
                 <span x-text="`${filteredMatches.length} filtered by preferences`"></span>
                 <span x-text="showFiltered ? '▴' : '▾'"></span>
               </button>
@@ -353,10 +406,9 @@
               </ul>
             </div>
 
-            <div class="mt-8 card p-5 flex items-center justify-between gap-4">
-              <p class="text-sm text-stone-600">Your twin dates the paper's top pick <em>and</em> its own pick, at the same time. You won't see either date.</p>
-              <button @click="sendOnDates()" :disabled="busy || !datesPossible"
-                      class="shrink-0 px-6 py-3 rounded-full bg-rose-500 text-white font-medium hover:bg-rose-600 shadow disabled:opacity-60">
+            <div class="mt-8 card p-5 flex items-center justify-between gap-4 !bg-gradient-to-r !from-white !to-blush-100">
+              <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. You won't see either date.</p>
+              <button @click="sendOnDates()" :disabled="busy || !datesPossible" class="btn-primary btn-lg shrink-0">
                 <span x-text="busy ? 'Arranging…' : sendButtonLabel"></span>
               </button>
             </div>
@@ -366,16 +418,16 @@
         <!-- ------------------------------------------------------ dates (product side) -->
         <template x-if="screen === 'dates'">
           <div>
-            <h1 class="font-display text-3xl font-semibold" x-text="datesHeadline"></h1>
+            <h1 class="font-display text-3xl font-bold" x-text="datesHeadline"></h1>
             <p class="text-stone-500 mt-1">You don't see the conversations. That's the point.</p>
 
             <!-- relay: the companion asks a disguised question while a date is paused -->
             <template x-for="lane in relayCards" :key="'relay-' + lane.id">
-              <div class="mt-6 card p-5 !border-violet-200 !bg-violet-50/70 fade-in">
-                <div class="flex items-center gap-2">
-                  <span class="w-8 h-8 rounded-full bg-gradient-to-br from-violet-300 to-rose-200 flex items-center justify-center">💬</span>
+              <div class="mt-6 card p-5 !border-pink-200 !bg-gradient-to-br !from-white !to-blush-100 fade-in">
+                <div class="flex items-center gap-2.5">
+                  <span class="companion-dot">✦</span>
                   <span class="font-medium">Your companion</span>
-                  <span x-show="!lane.pause?.sent" class="ml-auto font-mono text-sm" :class="secondsLeft(lane) <= 5 ? 'text-rose-600' : 'text-violet-700'"
+                  <span x-show="!lane.pause?.sent" class="ml-auto font-mono text-sm" :class="secondsLeft(lane) <= 5 ? 'text-rose-600' : 'text-pink-600'"
                         x-text="`${secondsLeft(lane)}s`"></span>
                 </div>
                 <p class="mt-3 text-lg leading-snug" x-text="lane.pause?.question"></p>
@@ -384,18 +436,17 @@
                   <div class="mt-3 flex flex-wrap gap-2">
                     <template x-for="chip in lane.pause?.chips ?? []" :key="chip">
                       <button @click="answerRelay(lane, chip)"
-                              class="px-4 py-2 rounded-full bg-white border border-violet-200 hover:bg-violet-100 hover:border-violet-300 transition"
+                              class="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 hover:border-pink-300 transition shadow-sm"
                               x-text="chip"></button>
                     </template>
                   </div>
                   <form class="mt-3 flex gap-2" @submit.prevent="answerRelay(lane, relayDrafts[lane.id])">
                     <input type="text" x-model="relayDrafts[lane.id]" :maxlength="MAX_RELAY_TEXT" placeholder="…or say it in your own words"
-                           class="flex-1 rounded-full border border-violet-200 bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300">
-                    <button type="submit" :disabled="!(relayDrafts[lane.id] ?? '').trim()"
-                            class="px-4 py-2 rounded-full bg-violet-600 text-white disabled:opacity-40">Send</button>
+                           class="flex-1 rounded-full border border-pink-200 bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-pink-300">
+                    <button type="submit" :disabled="!(relayDrafts[lane.id] ?? '').trim()" class="btn-primary disabled:opacity-40">Send</button>
                   </form>
                 </div>
-                <p x-show="lane.pause?.sent && lane.pause?.answer" class="mt-3 text-sm text-violet-700" x-text="`Got it: “${lane.pause?.answer}”`"></p>
+                <p x-show="lane.pause?.sent && lane.pause?.answer" class="mt-3 text-sm text-pink-700" x-text="`Got it: “${lane.pause?.answer}”`"></p>
                 <p x-show="lane.pause?.sent && !lane.pause?.answer" class="mt-3 text-sm text-stone-500">No worries, your twin will go with what it already knows about you.</p>
               </div>
             </template>
@@ -404,41 +455,66 @@
             <div class="mt-6 grid gap-5" :class="splitView || lanes.length === 1 ? 'grid-cols-1' : 'md:grid-cols-2'">
               <template x-for="lane in lanes" :key="lane.id">
                 <div class="card p-5">
+                  <!-- who's on this date: your twin + the partner, as overlapping avatars -->
                   <div class="flex items-center gap-3">
-                    <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
-                    <div class="flex-1">
-                      <p class="font-display text-xl font-semibold" x-text="lane.partner.name"></p>
-                      <p class="text-sm text-stone-500" x-text="[lane.partner.city, PICK_LABELS[lane.pick]].filter(Boolean).join(' · ')"></p>
+                    <div class="flex -space-x-3 shrink-0">
+                      <img :src="avatarUrl(human.id, 'face')" :alt="`${human.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm">
+                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" :alt="`${lane.partner.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm">
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <p class="font-display text-xl font-bold leading-tight" x-text="`You × ${nameAge(lane.partner)}`"></p>
+                      <p class="text-sm text-stone-500 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full" :style="`background: ${lane.color}`"></span>
+                        <span x-text="[lane.partner.city, PICK_LABELS[lane.pick]].filter(Boolean).join(' · ')"></span>
+                      </p>
                     </div>
                     <div class="text-right">
-                      <p class="font-display text-2xl" x-text="roundScore(lane.paperScore) + '%'"></p>
+                      <p class="font-display text-2xl font-bold" x-text="roundScore(lane.paperScore) + '%'"></p>
                       <p class="text-xs text-stone-400">on paper</p>
                     </div>
                   </div>
 
                   <div x-show="!lane.verdict" class="mt-4">
-                    <p class="text-sm" :class="lane.state === 'awaiting_human' ? 'text-violet-700 font-medium' : 'text-stone-600'">
+                    <p class="text-sm" :class="lane.state === 'awaiting_human' ? 'text-pink-700 font-medium' : 'text-stone-600'">
                       <span x-show="lane.state === 'running'" class="inline-block w-2 h-2 rounded-full bg-emerald-500 pulse-dot mr-1"></span>
                       <span x-text="laneStatusText(lane)"></span>
                     </p>
-                    <div class="mt-2 h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                      <div class="h-full rounded-full bg-rose-400 transition-all duration-500" :style="`width: ${laneProgress(lane)}%`"></div>
+                    <div class="mt-2 h-1.5 rounded-full bg-pink-50 overflow-hidden">
+                      <div class="h-full rounded-full bg-gradient-to-r from-pink-400 to-rose-500 transition-all duration-500" :style="`width: ${laneProgress(lane)}%`"></div>
                     </div>
                   </div>
 
                   <!-- verdict -->
                   <template x-if="lane.verdict">
                     <div class="mt-4 fade-in">
-                      <div class="rounded-xl px-4 py-3" :class="lane.verdict.intro_unlocked ? 'bg-emerald-50 text-emerald-900' : 'bg-stone-100 text-stone-800'">
-                        <p class="font-display text-lg font-semibold" x-text="lane.verdict.intro_unlocked ? 'Intro unlocked 🎉' : 'Not this one, and here’s why'"></p>
-                        <p class="text-sm mt-0.5">
+                      <!-- mutual yes: the "It's a match" moment -->
+                      <div x-show="lane.verdict.intro_unlocked" class="match-moment pop-in">
+                        <div class="flex items-center justify-center">
+                          <img :src="avatarUrl(human.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow -rotate-6">
+                          <span class="match-heart">♥</span>
+                          <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow rotate-6">
+                        </div>
+                        <p class="mt-2 font-display text-2xl font-extrabold text-white text-center">It's a match ✨</p>
+                        <p class="text-center text-white/90 text-sm">Both twins said yes · <strong>Intro unlocked</strong></p>
+                        <p class="mt-1 text-center text-white/85 text-sm">
                           <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
                           <span class="mx-1">→</span>
                           <strong x-text="`${roundScore(lane.verdict.chemistry_score)}% chemistry`"></strong>
                         </p>
                       </div>
+
+                      <!-- no mutual yes: gentle, and it says why -->
+                      <div x-show="!lane.verdict.intro_unlocked" class="rounded-3xl bg-stone-50 border border-stone-200 px-5 py-4">
+                        <p class="font-display text-lg font-bold text-stone-800">Not this one, and here's why</p>
+                        <p class="text-sm text-stone-600 mt-0.5">
+                          <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
+                          <span class="mx-1">→</span>
+                          <strong x-text="`${roundScore(lane.verdict.chemistry_score)}% chemistry`"></strong>
+                        </p>
+                      </div>
+
                       <div x-show="lane.verdict.clash_type" class="mt-3">
-                        <span class="chip bg-amber-100 text-amber-900 font-medium" x-text="CLASH_LABELS[lane.verdict.clash_type] ?? lane.verdict.clash_type"></span>
+                        <span class="pill bg-amber-100 text-amber-900 font-medium" x-text="CLASH_LABELS[lane.verdict.clash_type] ?? lane.verdict.clash_type"></span>
                         <span class="text-sm text-stone-500 ml-1" x-text="CLASH_EXPLAINERS[lane.verdict.clash_type] ?? ''"></span>
                       </div>
                       <p class="mt-3 text-sm text-stone-700" x-text="lane.verdict.summary"></p>
@@ -454,8 +530,8 @@
 
                       <div class="mt-3 space-y-2">
                         <template x-for="item in lane.verdict.evidence ?? []" :key="item.turn + item.quote">
-                          <blockquote class="border-l-2 border-amber-300 pl-3 text-sm">
-                            <p class="italic" x-text="`“${item.quote}”`"></p>
+                          <blockquote class="border-l-2 border-pink-300 pl-3 text-sm">
+                            <p class="font-serif italic" x-text="`“${item.quote}”`"></p>
                             <p class="text-stone-500" x-text="`Turn ${item.turn}, ${nameOf(lane, item.speaker)} · ${item.why}`"></p>
                           </blockquote>
                         </template>
@@ -469,7 +545,7 @@
             </div>
 
             <div x-show="allDatesDone" class="mt-8 flex justify-end">
-              <button x-show="anyVerdict" @click="goToFinal()" class="px-6 py-3 rounded-full bg-rose-500 text-white font-medium hover:bg-rose-600 shadow">
+              <button x-show="anyVerdict" @click="goToFinal()" class="btn-primary btn-lg">
                 What did my twin learn? →
               </button>
               <button x-show="!anyVerdict" @click="restart()" class="px-6 py-3 rounded-full bg-stone-800 text-white font-medium hover:bg-stone-700">
@@ -482,54 +558,63 @@
         <!-- ------------------------------------------------------ final: paper rank vs chemistry rank -->
         <template x-if="screen === 'final'">
           <div class="text-center">
-            <p class="text-sm uppercase tracking-wider text-stone-400 mt-4">Results</p>
-            <h1 class="mt-2 font-display text-4xl md:text-5xl font-semibold leading-tight">
+            <p class="text-sm uppercase tracking-wider text-pink-400 mt-4">Results</p>
+            <h1 class="mt-2 font-display text-4xl md:text-5xl font-extrabold leading-tight">
               <template x-for="(line, i) in finalSummary.lines" :key="i">
-                <span class="block" :class="i === 1 ? 'text-rose-600' : ''" x-text="line"></span>
+                <span class="block" :class="i === 1 ? 'text-gradient' : ''" x-text="line"></span>
               </template>
             </h1>
             <p class="mt-4 text-lg text-stone-600" x-text="finalSummary.subline"></p>
 
-            <div class="mt-10 grid md:grid-cols-2 gap-6 text-left">
+            <!-- the intro first: it's the reason anyone opens a dating app -->
+            <template x-for="lane in finalSummary.intros" :key="'intro' + lane.id">
+              <div class="mt-8 match-moment match-moment-lg text-left sm:text-center">
+                <div class="flex items-center justify-center">
+                  <img :src="avatarUrl(human.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg -rotate-6">
+                  <span class="match-heart match-heart-lg">♥</span>
+                  <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg rotate-6">
+                </div>
+                <p class="mt-3 font-display text-3xl font-extrabold text-white text-center" x-text="`You and ${lane.partner.name} can meet`"></p>
+                <p class="text-white/90 mt-1 text-center">Both twins said yes. From here it's just two humans, as themselves.</p>
+                <p class="mt-3 text-center"><span class="pill bg-white text-pink-600 font-semibold">✨ Intro unlocked</span></p>
+              </div>
+            </template>
+
+            <div class="mt-8 grid md:grid-cols-2 gap-6 text-left">
               <div class="card p-6">
-                <p class="text-xs uppercase tracking-wider text-stone-400">📄 Ranked by paper</p>
-                <ol class="mt-3 space-y-2">
+                <p class="text-xs uppercase tracking-wider text-stone-400">📄 Ranked by profile</p>
+                <ol class="mt-3 space-y-3">
                   <template x-for="(lane, i) in finalSummary.byPaper" :key="'p' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
+                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-9 h-9 rounded-full">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
-                      <span class="font-display text-xl" x-text="roundScore(lane.verdict.paper_score) + '%'"></span>
+                      <span class="font-display text-xl font-bold" x-text="roundScore(lane.verdict.paper_score) + '%'"></span>
                     </li>
                   </template>
                 </ol>
               </div>
-              <div class="card p-6 !border-rose-200">
-                <p class="text-xs uppercase tracking-wider text-rose-400">🪞 Ranked by chemistry on the date</p>
-                <ol class="mt-3 space-y-2">
+              <div class="card p-6 !border-pink-200">
+                <p class="text-xs uppercase tracking-wider text-pink-400">🪞 Ranked by chemistry on the date</p>
+                <ol class="mt-3 space-y-3">
                   <template x-for="(lane, i) in finalSummary.byChemistry" :key="'c' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
+                      <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-9 h-9 rounded-full">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
-                      <span x-show="lane.verdict.intro_unlocked" class="chip bg-emerald-50 text-emerald-700 text-xs">intro 🎉</span>
-                      <span x-show="lane.verdict.clash_type" class="chip bg-amber-50 text-amber-800 text-xs" x-text="CLASH_LABELS[lane.verdict.clash_type]"></span>
-                      <span class="font-display text-xl" x-text="roundScore(lane.verdict.chemistry_score) + '%'"></span>
+                      <span x-show="lane.verdict.intro_unlocked" class="pill bg-pink-50 text-pink-700 text-xs">match ✨</span>
+                      <span x-show="lane.verdict.clash_type" class="pill bg-amber-50 text-amber-800 text-xs" x-text="CLASH_LABELS[lane.verdict.clash_type] ?? lane.verdict.clash_type"></span>
+                      <span class="font-display text-xl font-bold" x-text="roundScore(lane.verdict.chemistry_score) + '%'"></span>
                     </li>
                   </template>
                 </ol>
               </div>
             </div>
 
-            <template x-for="lane in finalSummary.intros" :key="'intro' + lane.id">
-              <div class="mt-6 card p-6 !bg-emerald-50 !border-emerald-200 text-left">
-                <p class="font-display text-2xl font-semibold text-emerald-900" x-text="`You and ${lane.partner.name} can meet 🎉`"></p>
-                <p class="text-emerald-800 mt-1">Both twins said yes. From here it's just two humans, as themselves.</p>
-              </div>
-            </template>
-
             <div class="mt-10 flex justify-center gap-3">
-              <button @click="screen = 'dates'" class="px-5 py-2.5 rounded-full border border-stone-300 hover:bg-white">← Back to the dates</button>
+              <button @click="screen = 'dates'" class="px-5 py-2.5 rounded-full border border-pink-200 bg-white hover:bg-pink-50">← Back to the dates</button>
               <button @click="restart()" class="px-5 py-2.5 rounded-full bg-stone-800 text-white hover:bg-stone-700">Try someone else</button>
             </div>
           </div>
@@ -548,9 +633,36 @@
         <span class="ml-auto text-[11px] text-slate-500">speech = public · 🧠 = private</span>
       </div>
 
-      <div class="px-5 pt-3 pb-2 border-b border-slate-800">
-        <p class="text-[11px] tracking-wider text-slate-500">CHEMISTRY PER TURN · computed from signals, not by an LLM</p>
-        <div class="h-40 mt-1"><canvas id="chemistry-chart" aria-label="Chemistry per turn for each date" role="img"></canvas></div>
+      <div class="px-5 pt-3 pb-2 border-b border-slate-800 flex gap-4">
+        <div class="flex-1 min-w-0">
+          <p class="text-[11px] tracking-wider text-slate-500">CHEMISTRY PER TURN · computed from signals, not by an LLM · ◆ final = composite</p>
+          <div class="h-40 mt-1"><canvas id="chemistry-chart" aria-label="Chemistry per turn for each date, plus the final composite score" role="img"></canvas></div>
+        </div>
+
+        <!-- Why this score: sits beside the chart's Final point and explains any jump from the last
+             turn. Built from the optional verdict.components / metrics; absent → nothing renders. -->
+        <div x-show="lanes.some(l => scoreParts(l.verdict).length)" class="w-72 shrink-0 text-[11px] overflow-y-auto max-h-48">
+          <p class="tracking-wider text-slate-500">WHY THIS SCORE</p>
+          <template x-for="lane in lanes.filter(l => scoreParts(l.verdict).length)" :key="'why-' + lane.id">
+            <div class="mt-1.5">
+              <p class="flex items-center gap-1.5 text-slate-200">
+                <span class="w-2 h-2 rotate-45" :style="`background: ${lane.color}`"></span>
+                <span class="font-semibold" x-text="lane.partner.name.toUpperCase()"></span>
+                <span class="ml-auto" x-text="`final ${roundScore(lane.verdict.chemistry_score)}`"></span>
+              </p>
+              <template x-for="part in scoreParts(lane.verdict)" :key="part.key">
+                <div class="mt-0.5 grid grid-cols-[minmax(0,1fr)_48px_22px] items-center gap-1.5">
+                  <span class="text-slate-400 truncate" :title="part.label" x-text="part.label"></span>
+                  <span class="h-1.5 rounded bg-slate-700 overflow-hidden">
+                    <span class="block h-full rounded" :style="`width: ${part.value}%; background: ${lane.color}`"></span>
+                  </span>
+                  <span class="text-right text-slate-300" x-text="part.value"></span>
+                </div>
+              </template>
+              <p x-show="metricsLine(lane.verdict)" class="mt-0.5 text-[10px] text-slate-500" x-text="metricsLine(lane.verdict)"></p>
+            </div>
+          </template>
+        </div>
       </div>
 
       <div class="flex-1 min-h-0 grid divide-x divide-slate-800" :class="lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
@@ -559,8 +671,10 @@
             <!-- lane header -->
             <div class="px-3 py-2 border-b border-slate-800 flex items-center gap-2 text-xs">
               <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
+              <!-- same illustrated face as the product side, so the two views visibly describe one date -->
+              <img :src="avatarUrl(lane.partner.id ?? lane.partner.name, 'face')" alt="" class="w-5 h-5 rounded-full ring-1 ring-slate-700">
               <span class="text-slate-100 font-semibold" x-text="lane.partner.name.toUpperCase()"></span>
-              <span class="text-slate-500" x-text="(PICK_LABELS[lane.pick] ?? '').toLowerCase()"></span>
+              <span class="text-slate-500 whitespace-nowrap" x-text="(PICK_LABELS[lane.pick] ?? '').toLowerCase()"></span>
               <span class="ml-auto px-1.5 py-0.5 rounded"
                     :class="{
                       'bg-emerald-500/15 text-emerald-300': lane.state === 'running',
@@ -605,7 +719,7 @@
                         <span x-text="`vibe ${signedDelta(item.payload.private?.vibe_delta)} · chem ${roundScore(item.payload.chemistry)}`"></span>
                       </div>
                       <p class="mt-0.5 rounded-lg px-3 py-2 font-sans text-[13.5px] text-slate-100"
-                         :class="isSelf(item.payload.speaker) ? 'bg-rose-500/15 border border-rose-500/25' : 'bg-slate-800/80 border border-slate-700'"
+                         :class="isSelf(item.payload.speaker) ? 'bg-pink-500/15 border border-pink-500/30' : 'bg-slate-800/80 border border-slate-700'"
                          x-text="item.payload.speech"></p>
                       <p x-show="item.payload.private?.internal_thought" class="mt-1 text-violet-300/90 italic" x-text="'🧠 ' + (item.payload.private?.internal_thought ?? '')"></p>
                       <div x-show="item.payload.private?.signal_tags?.length" class="mt-1 flex flex-wrap gap-1">

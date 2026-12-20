@@ -2,26 +2,15 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Hey Maya! I'm your companion — basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask later may shape how your twin acts on dates. So, how's your week been?"
+    "text": "Hey Maya! I'm your companion, basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask may shape how your twin acts on dates. Me first: I've been weirdly into sourdough videos this week. What's something you've been into lately that you could talk about forever?",
+    "question": "into_lately",
+    "reveals": "Enthusiasm and humour style; reply length is the pacing baseline.",
+    "basis": "Sprecher et al. 2013 (self-disclosure first); Tamir & Mitchell 2012"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Honestly good! Work's chaotic but I'm pretty easygoing about it. I just go with the flow."
-  },
-  {
-    "type": "accuracy",
-    "value": 0.06
-  },
-  {
-    "type": "message",
-    "from": "companion",
-    "text": "Love that. So what does a perfect Saturday look like for you? Total blank page?"
-  },
-  {
-    "type": "message",
-    "from": "human",
-    "text": "Yeah, totally spontaneous. Maybe brunch, maybe a gallery, see where the day takes me. Spontaneity is great when it's scheduled."
+    "text": "Ceramics. Wheel class, Tuesdays at 7. Very go with the flow. Spontaneity is great when it's scheduled."
   },
   {
     "type": "trait",
@@ -33,61 +22,20 @@
   },
   {
     "type": "accuracy",
-    "value": 0.22
+    "value": 0.16
   },
   {
     "type": "message",
     "from": "companion",
-    "text": "Wait, was that a joke or a confession? 😄 Okay: your friends pick a new restaurant last minute tonight. What do you do?"
+    "text": "A weekly slot for going with the flow. Love it. 😄 Okay, tell me about the last time a plan completely fell apart. What actually happened?",
+    "question": "plan_fell_apart",
+    "reveals": "Stress response: flexible or takes control when a plan breaks (the rainstorm).",
+    "basis": "Taylor & Small 2002 (past behaviour beats hypotheticals)"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Oh I'm fine with it, whatever they want. I already booked the 7:15 table, just in case. Someone has to."
-  },
-  {
-    "type": "trait",
-    "trait": {
-      "name": "planner",
-      "evidence": "I already booked the 7:15 table, just in case.",
-      "confidence": 0.9
-    }
-  },
-  {
-    "type": "accuracy",
-    "value": 0.4
-  },
-  {
-    "type": "message",
-    "from": "companion",
-    "text": "You booked a table for a plan that didn't exist yet. Iconic. Quick one: anything that's an instant no for you in a person?"
-  },
-  {
-    "type": "message",
-    "from": "human",
-    "text": "Smoking, 100%. And people who aren't looking for anything long-term. I've done the \"let's see where it goes\" thing, it went nowhere."
-  },
-  {
-    "type": "dealbreaker",
-    "label": "Smoking"
-  },
-  {
-    "type": "dealbreaker",
-    "label": "Not wanting anything long-term"
-  },
-  {
-    "type": "accuracy",
-    "value": 0.6
-  },
-  {
-    "type": "message",
-    "from": "companion",
-    "text": "Noted and locked: those two are yours, and your twin will never bend on them. Now say the restaurant loses your booking. What happens?"
-  },
-  {
-    "type": "message",
-    "from": "human",
-    "text": "Ugh. I'd stay calm. Mostly. If it's going wrong I'd rather just fix it myself. Standing around waiting for someone else to sort it out drives me up the wall."
+    "text": "Restaurant lost our booking. Everyone stood there. If it's going wrong I'd rather just fix it myself."
   },
   {
     "type": "trait",
@@ -99,17 +47,89 @@
   },
   {
     "type": "accuracy",
-    "value": 0.76
+    "value": 0.32
   },
   {
     "type": "message",
     "from": "companion",
-    "text": "Calm, but with a clipboard. Got it. What makes someone fun to be around for you?"
+    "text": "While everyone else stood there. Iconic. Quick one while I remember: anything that's an instant no for you in a person?",
+    "question": "dealbreakers",
+    "reveals": "Hard no's. Asked straight: a dealbreaker is a stated choice, not a trait estimate.",
+    "basis": "research.md 3e: self-report is the right instrument here"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Someone who makes me laugh, but takes things seriously when they matter. Not everything is a bit."
+    "text": "Smoking, 100%. And people who aren't looking for anything long-term. Been there, went nowhere."
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Smoking"
+  },
+  {
+    "type": "dealbreaker",
+    "label": "Not wanting anything long-term"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.53
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Noted and locked: those two are yours, and your twin will never bend on them. Last time a café got your order wrong, what did you actually do?",
+    "question": "cafe_order",
+    "reveals": "Treatment of staff; assertive or avoidant (the café mix-up).",
+    "basis": "Taylor & Small 2002; maps to the RUDE_TO_STAFF signal"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Told them. Nicely. Once. Then watched until it was fixed."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.58
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Polite, with follow-through. Unrelated, but I finally finished a thing I'd been putting off for weeks. Feels amazing.",
+    "question": "good_news",
+    "reveals": "Responsiveness: do they celebrate or ask about it, or move straight on?",
+    "basis": "Gable et al. 2004 (capitalization); Huang et al. 2017 (question-asking)",
+    "probe": "capitalization"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Nice. What was it? And what's the deadline on the next one?",
+    "noticed": "Asked straight back, but practically: the next deadline before any celebrating."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.64
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Ha, no next deadline, I'm savouring it. Describe a really good evening, start to finish. No wrong answers.",
+    "question": "good_evening",
+    "reveals": "Pacing, planning vs spontaneity, social energy; gives an opinion to probe next.",
+    "basis": "Aron et al. 1997 (the 'perfect day' theme)"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Dinner, a walk, one drink, home by midnight. Tonight, actually. I already booked the 7:15 table, just in case."
+  },
+  {
+    "type": "trait",
+    "trait": {
+      "name": "planner",
+      "evidence": "I already booked the 7:15 table, just in case.",
+      "confidence": 0.9
+    }
   },
   {
     "type": "accuracy",
@@ -118,12 +138,17 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Last one for now: your ideal first date, in one line?"
+    "text": "Booked already. Of course. Hm, I think I'd do the opposite, honestly: no booking, wander until somewhere looks good. Half the fun is not knowing.",
+    "question": "gentle_disagreement",
+    "reveals": "Do they hold their view, explore yours, or instantly agree (the chameleon sign)?",
+    "basis": "Tidwell et al. 2013 (perceived similarity); product logic",
+    "probe": "disagreement"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Somewhere good, a backup place nearby, and a person who shows up on time. Very relaxed, as you can see."
+    "text": "Until it's 9:40 and everywhere's full. Okay but what's the backup plan? Keeping my table.",
+    "noticed": "Held her view, with a joke. No instant agreement."
   },
   {
     "type": "accuracy",
@@ -132,7 +157,24 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Very relaxed. 😄 I've got a good picture of you, Maya. Your twin is ready. Fair warning: it might be a little more honest than your profile."
+    "text": "Fair, the table stays. Last one for now: when you and someone you like disagree, what usually happens? Walk me through the last one.",
+    "question": "last_disagreement",
+    "reveals": "Conflict style: withdraw, escalate, or repair.",
+    "basis": "Gottman et al. 1998; Yeomans et al. 2020"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "I say it straight, we sort it. Just don't laugh it off like it's nothing."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.93
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Straight, sorted, no laughing it off. 😄 I've got a good picture of you, Maya. Your twin is ready. Fair warning: it might be a little more honest than your profile."
   },
   {
     "type": "done"

@@ -2,12 +2,15 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Hey Dev! I'm your companion — basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask later may shape how your twin acts on dates. So, how's your week been?"
+    "text": "Hey Dev! I'm your companion, basically the friend who asks too many questions so your twin doesn't have to. Heads-up: some things I ask may shape how your twin acts on dates. Me first: I've been weirdly into sourdough videos this week. What's something you've been into lately that you could talk about forever?",
+    "question": "into_lately",
+    "reveals": "Enthusiasm and humour style; reply length is the pacing baseline.",
+    "basis": "Sprecher et al. 2013 (self-disclosure first); Tamir & Mitchell 2012"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Hey! Busy, good busy. I'm an ER nurse, so the week is basically a blur of coffee and alarms. I love it though. Twelve-hour shifts make you laugh at anything. So how does this work, you just ask me stuff?"
+    "text": "Ha, sourdough is a real commitment! Mine is true-crime podcasts, which is a strange choice for an ER nurse, I know. Twelve-hour shifts make you laugh at anything. I listen on the drive home to wind down. Do you actually bake, or just watch?"
   },
   {
     "type": "trait",
@@ -24,12 +27,15 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Pretty much. No forms, I promise. Your profile says you love travel and the unknown. What's the most \"unknown\" thing you've done lately?"
+    "text": "Just watch. No oven, no shame. Your profile says you love travel and the unknown, so: tell me about the last time a plan completely fell apart. What actually happened?",
+    "question": "plan_fell_apart",
+    "reveals": "Stress response: flexible or takes control when a plan breaks (the rainstorm).",
+    "basis": "Taylor & Small 2002 (past behaviour beats hypotheticals)"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Okay so, last spring I went to Lisbon without a full itinerary, which for me is wild. I mean, I had the hotel and the first two days planned. And the airport transfer. I like adventures, I just like knowing where the bathroom is. Is that a normal amount of planning?"
+    "text": "Okay so, last spring in Lisbon the tram broke down and my whole afternoon fell through. I mean, I had the hotel and the first two days planned. And the airport transfer. I like adventures, I just like knowing where the bathroom is. I ended up asking a café owner what to do and it was honestly the best afternoon of the trip. Is that a normal amount of planning?"
   },
   {
     "type": "trait",
@@ -46,7 +52,10 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Extremely normal. Bathrooms are important. Quick one: anything that's an instant no for you in a person?"
+    "text": "Extremely normal. Bathrooms are important, and asking the café owner was a great move. Quick one while I remember: anything that's an instant no for you in a person?",
+    "question": "dealbreakers",
+    "reveals": "Hard no's. Asked straight: a dealbreaker is a stated choice, not a trait estimate.",
+    "basis": "research.md 3e: self-report is the right instrument here"
   },
   {
     "type": "message",
@@ -76,12 +85,15 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Not weird at all, that's exactly what I needed. Both are locked; your twin won't budge on them. Now imagine your date is 20 minutes late and not answering texts. What's going on in your head?"
+    "text": "Not weird at all, that's exactly what I needed. Both are locked; your twin won't budge on them. Last time a café got your order wrong, what did you actually do?",
+    "question": "cafe_order",
+    "reveals": "Treatment of staff; assertive or avoidant (the café mix-up).",
+    "basis": "Taylor & Small 2002; maps to the RUDE_TO_STAFF signal"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Honestly? First I assume they're fine, then I assume they got lost, then I'm wondering if they're okay. Occupational hazard. I'd text \"no rush!\" and then check my phone every 40 seconds. What would you do?"
+    "text": "I drank it. 😅 It was oat milk instead of regular and the barista was clearly slammed, so I just said thanks. If it's really wrong I'll ask, but super apologetically. Nobody needs me adding to their bad shift."
   },
   {
     "type": "accuracy",
@@ -90,12 +102,17 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "I'd also pretend I wasn't checking. What makes you feel at ease with someone new?"
+    "text": "That's very kind. Unrelated, but I finally finished a thing I'd been putting off for weeks. Feels amazing.",
+    "question": "good_news",
+    "reveals": "Responsiveness: do they celebrate or ask about it, or move straight on?",
+    "basis": "Gable et al. 2004 (capitalization); Huang et al. 2017 (question-asking)",
+    "probe": "capitalization"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "When they're kind without making a show of it, like how they talk to the bus driver. And when they don't mind me asking a million questions. I like knowing people properly, you know?"
+    "text": "Wait, that's great!! What was it? You have to tell me. Honestly, congrats, the putting-it-off-for-weeks ones feel the best when they're finally done. How are you celebrating?",
+    "noticed": "Celebrated warmly and asked three questions about it."
   },
   {
     "type": "accuracy",
@@ -104,12 +121,15 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Love that. Last one: your dream first date, in one line?"
+    "text": "Just a very overdue tidy-up, but thank you! Okay: describe a really good evening, start to finish. No wrong answers.",
+    "question": "good_evening",
+    "reveals": "Pacing, planning vs spontaneity, social energy; gives an opinion to probe next.",
+    "basis": "Aron et al. 1997 (the 'perfect day' theme)"
   },
   {
     "type": "message",
     "from": "human",
-    "text": "Somewhere cozy, a walk if the weather's nice, and a backup plan if it rains. See? Adventurous."
+    "text": "Somewhere cozy for dinner, a walk if the weather's nice, and a backup plan if it rains, because it always rains. Then one of those long conversations where nobody checks their phone. See? Adventurous. Is that boring?"
   },
   {
     "type": "accuracy",
@@ -118,7 +138,43 @@
   {
     "type": "message",
     "from": "companion",
-    "text": "Very adventurous. 😄 I've got a good sense of you, Dev. Your twin is ready, and it might be a little more honest than your profile, in a nice way."
+    "text": "Not boring at all. Hm, I think I'd skip the backup plan, honestly. Getting caught in the rain can be the best part.",
+    "question": "gentle_disagreement",
+    "reveals": "Do they hold their view, explore yours, or instantly agree (the chameleon sign)?",
+    "basis": "Tidwell et al. 2013 (perceived similarity); product logic",
+    "probe": "disagreement"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Ha, okay, I can see that. Getting soaked with the right person does sound kind of great. But I'd still want to know where the nearest dry place is. Maybe I just wouldn't tell them I'd checked.",
+    "noticed": "Explored your view warmly, then kept his own, quietly. Not instant agreement."
+  },
+  {
+    "type": "accuracy",
+    "value": 0.86
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "A secret backup plan. I respect it. Last one: when you and someone you like disagree, what usually happens? Walk me through the last one.",
+    "question": "last_disagreement",
+    "reveals": "Conflict style: withdraw, escalate, or repair.",
+    "basis": "Gottman et al. 1998; Yeomans et al. 2020"
+  },
+  {
+    "type": "message",
+    "from": "human",
+    "text": "Honestly, I apologise first, even when I'm not sure I'm wrong. Last time was with my sister about Mum's birthday, and I'd said sorry about four times before we'd even worked out what the problem was. I'd rather fix the feeling than win the point. Is that bad?"
+  },
+  {
+    "type": "accuracy",
+    "value": 0.92
+  },
+  {
+    "type": "message",
+    "from": "companion",
+    "text": "Not bad at all. 😄 I've got a good sense of you, Dev. Your twin is ready, and it might be a little more honest than your profile, in a nice way."
   },
   {
     "type": "done"

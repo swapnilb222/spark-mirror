@@ -1,5 +1,5 @@
 /*
- * Blind Mirror frontend: one Alpine component drives the whole demo path
+ * Spark Mirror frontend: one Alpine component drives the whole demo path
  * (landing → onboarding → twin card → matches → two dates + curtain → verdicts → final).
  *
  * Layout of this file:
@@ -8,7 +8,8 @@
  *   3. API adapters: real HTTP/SSE, or fixtures (?fixture=1). Everything else is identical.
  *   4. EventPacer: buffers stream events and releases them at the chosen playback speed
  *   5. Chemistry chart (Chart.js)
- *   6. The Alpine component
+ *   6. Illustrated avatars (deterministic inline SVG, no photos, no external services)
+ *   7. The Alpine component
  */
 'use strict';
 
@@ -45,15 +46,34 @@ const GUARDRAIL_LABELS = {
 const DIRECTOR_ICONS = { cafe_mixup: '☕', rainstorm: '🌧' };
 const PICK_LABELS = { paper: "Paper's pick", twin: "Twin's pick" };
 
-// Signal tags coloured by what they mean for the date. MIRRORING is deliberately neither:
-// it *feels* positive in the moment but is the Chameleon signal, so it gets its own colour.
-const POSITIVE_TAGS = new Set(['SHARED_LAUGH', 'CURIOUS_QUESTION', 'REASSURED', 'PLAN_OFFERED', 'VALUES_ALIGN']);
-const NEGATIVE_TAGS = new Set(['BOUNDARY_HIT', 'DISMISSED', 'PACING_CLASH', 'VALUES_CLASH', 'ANXIETY_SPIKE',
-  'RUDE_TO_STAFF']);
+// Signal tags coloured by what they mean for the date. These sets only *colour* the tags we
+// know; the backend may add new ones at any time, and those render as a neutral grey chip with
+// a humanised name (see tagTone / tagLabel), never as an error.
+// MIRRORING is deliberately neither good nor bad: it *feels* positive in the moment but is the
+// Chameleon signal, so it gets its own amber "mirror" tone.
+// Current research-grounded tags first; the older names (CURIOUS_QUESTION, REASSURED,
+// PLAN_OFFERED, ANXIETY_SPIKE) stay so existing fixtures and recordings keep their colours.
+const POSITIVE_TAGS = new Set(['FELT_UNDERSTOOD', 'FOLLOW_UP_QUESTION', 'DISCLOSED', 'CELEBRATED',
+  'SHARED_LAUGH', 'REPAIR_ATTEMPT', 'VALUES_ALIGN',
+  'CURIOUS_QUESTION', 'REASSURED', 'PLAN_OFFERED']);
+const NEGATIVE_TAGS = new Set(['DISMISSED', 'VALUES_CLASH', 'BOUNDARY_HIT', 'PACING_CLASH', 'RUDE_TO_STAFF',
+  'ANXIETY_SPIKE']);
+const MIRROR_TAGS = new Set(['MIRRORING']);
 
-// One colour per date lane, used for the lane header dot and its chart line so identity matches.
-// Categorical slots 1 (blue) and 2 (orange) of the dark-surface palette: a CVD-safe adjacent pair.
-const LANE_COLORS = ['#338ced', '#e76624'];
+// Optional verdict.components (each 0..100): the parts the chemistry score is built from.
+// Unknown component names still render, humanised, so the backend can add parts freely.
+const COMPONENT_LABELS = {
+  signals: 'Signals on the date',
+  responsiveness: 'Felt understood',   // responsiveness; full word would truncate in the panel
+  reciprocity: "Matched each other's openness",
+  repair: 'Repaired the mix-up',
+  style: 'Style match',
+};
+
+// One colour per date lane, used for the lane dot, the curtain header and its chart line so
+// identity matches everywhere. Blue for the paper's pick, the brand pink for the twin's pick:
+// a pair that stays distinguishable for the common colour-vision deficiencies.
+const LANE_COLORS = ['#338ced', '#f0609e'];
 
 // Base delays in ms at 1× speed. Replay streams arrive almost instantly; these give them a
 // human rhythm so a judge can actually read along.
@@ -112,7 +132,17 @@ function parseEventData(raw) {
 function normalizeChatMessage(payload) {
   const role = payload.from ?? payload.role ?? payload.speaker ?? 'companion';
   const isHuman = ['human', 'user'].includes(role);
-  return { role: isHuman ? 'human' : 'companion', text: payload.text ?? payload.content ?? '' };
+  return {
+    role: isHuman ? 'human' : 'companion',
+    text: payload.text ?? payload.content ?? '',
+    // Optional research annotations (shown only with the curtain lifted): why the companion
+    // asked, and what it noticed. Absent in older replays → null → nothing renders.
+    question: payload.question ?? null,   // arc key, e.g. "broken_plan"
+    reveals: payload.reveals ?? null,     // what the answer reveals about the person
+    basis: payload.basis ?? null,         // research citation, e.g. "Taylor & Small 2002"
+    probe: payload.probe ?? null,         // a live test (e.g. good news, a disagreement), not just a question
+    noticed: payload.noticed ?? null,     // on a human reply to a probe: what the companion saw
+  };
 }
 
 /** Accuracy may arrive as 0..1 or 0..100, bare or as `{value}` / `{accuracy}`. Always return 0..100. */
@@ -145,7 +175,7 @@ async function fetchJson(path, options) {
   try {
     response = await fetch(path, options);
   } catch {
-    throw new Error("Can't reach the Blind Mirror server. Is it running?");
+    throw new Error("Can't reach the Spark Mirror server. Is it running?");
   }
   return readJsonResponse(response, path);
 }
@@ -350,25 +380,43 @@ class EventPacer {
 
 // ---------------------------------------------------------------- 5. chemistry chart
 
-/** Two lines, one per date, on one 0..100 axis. Kept outside Alpine: Chart.js objects must not be proxied. */
+/*
+ * Two lines, one per date, on one 0..100 axis. Kept outside Alpine: Chart.js objects must not be proxied.
+ *
+ * The x axis is T1..T12 plus a last "Final" slot. Per-turn points are the running chemistry from
+ * signals alone; the verdict's chemistry_score is a composite (signals + responsiveness,
+ * reciprocity, repair, style), so it can jump away from the last turn. The Final point is drawn
+ * with a dashed segment and a diamond marker, and the "Why this score" panel next to the chart
+ * explains the jump.
+ */
+const FINAL_LABEL = 'Final';
+
+function finalIndex(chart) {
+  return chart.data.labels.length - 1;
+}
+
 function createChemistryChart(canvas, lanes) {
-  const turnLabels = Array.from({ length: TOTAL_TURNS }, (_, i) => `T${i + 1}`);
+  const labels = [...Array.from({ length: TOTAL_TURNS }, (_, i) => `T${i + 1}`), FINAL_LABEL];
+  const isFinal = ctx => ctx.dataIndex === finalIndex(ctx.chart);
   return new Chart(canvas, {
     type: 'line',
     data: {
-      labels: turnLabels,
+      labels,
       datasets: lanes.map(lane => ({
         label: `${lane.partner.name} · ${PICK_LABELS[lane.pick] ?? 'date'}`,
-        data: Array(TOTAL_TURNS).fill(null),
+        data: Array(labels.length).fill(null),
         borderColor: lane.color,
         backgroundColor: lane.color,
         borderWidth: 2,
-        pointRadius: 4,
-        pointHoverRadius: 6,
+        pointStyle: ctx => (isFinal(ctx) ? 'rectRot' : 'circle'),
+        pointRadius: ctx => (isFinal(ctx) ? 7 : 4),
+        pointHoverRadius: 8,
         pointBorderColor: '#0d1117',
         pointBorderWidth: 2,
         tension: 0.3,
         spanGaps: true,
+        // The step into the Final point is a different kind of number, so it is dashed.
+        segment: { borderDash: ctx => (ctx.p1DataIndex === finalIndex(ctx.chart) ? [5, 4] : undefined) },
       })),
     },
     options: {
@@ -384,16 +432,27 @@ function createChemistryChart(canvas, lanes) {
           border: { display: false },
         },
         x: {
-          ticks: { color: '#9c9c9c', font: { family: 'JetBrains Mono', size: 11 } },
+          ticks: {
+            maxRotation: 0,
+            autoSkipPadding: 4,
+            font: ctx => ({ family: 'JetBrains Mono', size: 11, weight: ctx.index === finalIndex(ctx.chart) ? '600' : '400' }),
+            color: ctx => (ctx.index === finalIndex(ctx.chart) ? '#f5f5f5' : '#9c9c9c'),
+          },
           grid: { display: false },
         },
       },
       plugins: {
         legend: {
           position: 'top', align: 'end',
-          labels: { color: '#e5e7eb', usePointStyle: true, boxWidth: 8, font: { family: 'JetBrains Mono', size: 11 } },
+          labels: { color: '#e5e7eb', usePointStyle: true, pointStyle: 'circle', boxWidth: 8, font: { family: 'JetBrains Mono', size: 11 } },
         },
-        tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}% chemistry` } },
+        tooltip: {
+          callbacks: {
+            label: ctx => (ctx.dataIndex === finalIndex(ctx.chart)
+              ? ` ${ctx.dataset.label}: ${ctx.parsed.y}% final chemistry (composite)`
+              : ` ${ctx.dataset.label}: ${ctx.parsed.y}% chemistry`),
+          },
+        },
       },
     },
   });
@@ -401,19 +460,143 @@ function createChemistryChart(canvas, lanes) {
 
 function plotChemistry(chart, laneIndex, turn, chemistry) {
   if (!chart || turn < 1) return;
-  while (chart.data.labels.length < turn) chart.data.labels.push(`T${chart.data.labels.length + 1}`);
+  // A longer date than expected: add turn slots *before* the Final slot, keeping data aligned.
+  while (finalIndex(chart) < turn) {
+    const at = finalIndex(chart);
+    chart.data.labels.splice(at, 0, `T${at + 1}`);
+    for (const dataset of chart.data.datasets) dataset.data.splice(at, 0, null);
+  }
   chart.data.datasets[laneIndex].data[turn - 1] = chemistry;
+  chart.update();
+}
+
+/** The verdict's composite score, plotted in the Final slot for that lane. */
+function plotFinalChemistry(chart, laneIndex, chemistry) {
+  if (!chart || chemistry == null) return;
+  chart.data.datasets[laneIndex].data[finalIndex(chart)] = chemistry;
   chart.update();
 }
 
 /** Mark director events on the x axis (e.g. "T3 ☕") so dips in the lines have a visible cause. */
 function markDirectorTurn(chart, turn, kind) {
-  if (!chart || turn < 1 || turn > chart.data.labels.length) return;
+  if (!chart || turn < 1 || turn > finalIndex(chart)) return;
   chart.data.labels[turn - 1] = `T${turn} ${DIRECTOR_ICONS[kind] ?? '🎬'}`;
   chart.update('none');
 }
 
-// ---------------------------------------------------------------- 6. the Alpine component
+// ---------------------------------------------------------------- 6. illustrated avatars
+
+/*
+ * Dating apps are photo-first, but this demo has no real people, and stock faces would imply
+ * real ones. Instead every person gets a small illustrated portrait, built locally from their
+ * id: same id → same picture on every screen (landing card, twin card, matches, date lanes),
+ * so the judge recognises "Pranav" at a glance. Nothing is fetched from anywhere.
+ *
+ * Features are chosen by hashing the id, never from gender or name: the drawing is decoration,
+ * not a claim about who someone is.
+ */
+
+// Soft two-stop backgrounds in the app's blush family, plus a couple of cooler ones for variety.
+const AVATAR_BACKDROPS = [
+  ['#ffd6e4', '#ffb3cb'], ['#ffe3d3', '#ffc2a8'], ['#f3dcff', '#e0b8ff'], ['#d9ecff', '#b8d8ff'],
+  ['#ffe9b8', '#ffd27a'], ['#d6f5e8', '#aee8d0'], ['#ffd9d0', '#ffb0b8'],
+];
+const AVATAR_SKIN = ['#f9d7c0', '#f1c19f', '#dfa57c', '#c68660', '#a4694a', '#7c4a32'];
+const AVATAR_HAIR = ['#2b1d16', '#4a2c1d', '#7a4a2a', '#b07a45', '#1f1f2b', '#8a3b3b', '#d9b26f'];
+const AVATAR_TOPS = ['#ec4899', '#f472b6', '#fb7185', '#a78bfa', '#38bdf8', '#34d399', '#f59e0b', '#ffffff'];
+
+/** A circle as a path sub-shape, so a hairstyle stays a single `d` string. */
+function circlePath(cx, cy, r) {
+  return `M${cx - r} ${cy} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0 Z`;
+}
+
+// Hair styles as [shape drawn behind the head, shape drawn over the head]. Head: ellipse at 50,46.
+const AVATAR_HAIRSTYLES = [
+  // long, past the shoulders
+  ['M32 47 C29 24 71 24 68 47 L71 78 C62 83 38 83 29 78 Z', 'M34 44 C35 27 65 27 66 44 C59 36 44 35 34 44 Z'],
+  // short crop
+  ['', 'M34 45 C32 26 68 26 66 45 C63 37 57 33 50 34 C43 33 37 37 34 45 Z'],
+  // top bun
+  ['', `M35 43 C35 28 65 28 65 43 C58 36 42 36 35 43 Z ${circlePath(50, 24, 8)}`],
+  // curls: a ring of small circles around the crown
+  [[[34, 46, 7], [35, 36, 7], [41, 29, 7], [50, 26, 7], [59, 29, 7], [65, 36, 7], [66, 46, 7]]
+    .map(([x, y, r]) => circlePath(x, y, r)).join(' '),
+  'M35 41 C38 32 62 32 65 41 C58 37 42 37 35 41 Z'],
+  // side part, chin length
+  ['M33 46 C31 26 69 26 67 46 L67 62 C62 64 60 60 60 56 L40 56 C40 60 38 64 33 62 Z',
+    'M34 45 C33 28 66 26 66 42 C56 40 46 36 40 31 C38 36 36 41 34 45 Z'],
+  // close shave
+  ['', 'M35 42 C35 30 65 30 65 42 C60 38 40 38 35 42 Z'],
+];
+
+/** FNV-1a: tiny, stable string hash. Each feature reads a different slice of the bits. */
+function hashString(text) {
+  let hash = 0x811c9dc5;
+  for (const char of String(text)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+/**
+ * Each feature hashes the seed with its own label, so features vary independently: two people
+ * who happen to share a backdrop still differ in hair, skin, top and so on.
+ */
+function pickFor(seed, feature, list) {
+  return list[hashString(`${seed}#${feature}${AVATAR_SALT}`) % list.length];
+}
+
+// Any salt gives stable avatars; this one was chosen by a small search so that the people who
+// meet in the demo (Maya/Leo/Pranav, Dev/Zara/Noor) never share a backdrop, skin tone or hairstyle.
+// With no salt, Maya and Pranav came out near-identical, which made "You × Pranav" read as one face.
+const AVATAR_SALT = '198';
+
+// The whole portrait (for big profile photos) or a crop around the face (for small round chips,
+// where the full figure would shrink to a dot).
+const AVATAR_VIEWBOXES = { portrait: '0 0 100 100', face: '20 15 60 60' };
+
+function avatarSvg(rawSeed, crop = 'portrait') {
+  const seed = rawSeed || 'someone';
+  const [bgFrom, bgTo] = pickFor(seed, 'backdrop', AVATAR_BACKDROPS);
+  const skin = pickFor(seed, 'skin', AVATAR_SKIN);
+  const hair = pickFor(seed, 'hair', AVATAR_HAIR);
+  const top = pickFor(seed, 'top', AVATAR_TOPS);
+  const [hairBack, hairFront] = pickFor(seed, 'style', AVATAR_HAIRSTYLES);
+  const glasses = hashString(`${seed}#glasses${AVATAR_SALT}`) % 4 === 0;
+  const id = `g${hashString(seed).toString(36)}`; // gradient ids must be unique per document
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${AVATAR_VIEWBOXES[crop] ?? AVATAR_VIEWBOXES.portrait}">
+<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="${bgFrom}"/><stop offset="1" stop-color="${bgTo}"/></linearGradient></defs>
+<rect width="100" height="100" fill="url(#${id})"/>
+<circle cx="82" cy="18" r="22" fill="#ffffff" opacity="0.28"/>
+<circle cx="14" cy="88" r="16" fill="#ffffff" opacity="0.2"/>
+${hairBack ? `<path d="${hairBack}" fill="${hair}"/>` : ''}
+<path d="M16 100 C16 82 31 73 50 73 C69 73 84 82 84 100 Z" fill="${top}"/>
+<path d="M43 60 L57 60 L57 75 C53 78 47 78 43 75 Z" fill="${skin}"/>
+<path d="M43 68 C47 71 53 71 57 68 L57 62 L43 62 Z" fill="#000" opacity="0.08"/>
+<ellipse cx="50" cy="46" rx="15.5" ry="17.5" fill="${skin}"/>
+<path d="${hairFront}" fill="${hair}"/>
+<circle cx="44" cy="48" r="1.7" fill="#2a1a14"/><circle cx="56" cy="48" r="1.7" fill="#2a1a14"/>
+<circle cx="40.5" cy="54" r="3" fill="#f472b6" opacity="0.28"/><circle cx="59.5" cy="54" r="3" fill="#f472b6" opacity="0.28"/>
+<path d="M45.5 55.5 Q50 59.5 54.5 55.5" stroke="#8b3a3a" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+${glasses ? '<g fill="none" stroke="#3a2a24" stroke-width="1.3"><circle cx="44" cy="48" r="4.6"/><circle cx="56" cy="48" r="4.6"/><path d="M48.6 48 L51.4 48"/></g>' : ''}
+</svg>`;
+}
+
+const avatarCache = new Map();
+
+/** Data-URI for an <img src>: safer than injecting markup, and the browser caches the decode. */
+function avatarUrl(seed, crop = 'portrait') {
+  const key = `${seed ?? ''}|${crop}`;
+  if (!avatarCache.has(key)) {
+    const svg = avatarSvg(String(seed ?? ''), crop);
+    avatarCache.set(key, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  }
+  return avatarCache.get(key);
+}
+
+// ---------------------------------------------------------------- 7. the Alpine component
 
 // Runtime objects that must not become reactive (timers, EventSources, the chart).
 const runtime = {
@@ -455,7 +638,14 @@ function newLane(dateId, index, candidate) {
     index,
     color: LANE_COLORS[index % LANE_COLORS.length],
     pick: candidate?.pick ?? (index === 0 ? 'paper' : 'twin'),
-    partner: { id: candidate?.persona_id ?? null, name: candidate?.name ?? `Date ${index + 1}`, city: '' },
+    // age/job/city are optional on a candidate today; carry them over if the server sends them.
+    partner: {
+      id: candidate?.persona_id ?? null,
+      name: candidate?.name ?? `Date ${index + 1}`,
+      age: candidate?.age ?? null,
+      job: candidate?.job ?? '',
+      city: candidate?.city ?? '',
+    },
     paperScore: candidate?.paper_score ?? null,
     state: 'waiting',          // waiting | running | awaiting_human | done
     turn: 0,
@@ -469,7 +659,7 @@ function newLane(dateId, index, candidate) {
 }
 
 document.addEventListener('alpine:init', () => {
-  Alpine.data('blindMirror', () => ({
+  Alpine.data('sparkMirror', () => ({
     // ---- app-wide
     screen: 'landing',         // landing | onboarding | twin | matches | dates | final
     mode: 'checking',          // checking | replay | live | offline
@@ -751,6 +941,9 @@ document.addEventListener('alpine:init', () => {
         verdict: () => {
           lane.verdict = payload;
           lane.state = 'done';
+          // The headline number is the verdict's composite score, not the last per-turn point.
+          if (payload.chemistry_score != null) lane.chemistry = payload.chemistry_score;
+          plotFinalChemistry(runtime.chart, lane.index, payload.chemistry_score);
         },
         error: () => {
           lane.error = payload.message ?? 'Something went wrong on this date.';
@@ -900,14 +1093,59 @@ document.addEventListener('alpine:init', () => {
       return personaId === this.human?.id;
     },
 
+    /** Known tags get a meaning colour; anything new from the backend is a neutral chip. */
     tagTone(tag) {
-      if (POSITIVE_TAGS.has(tag)) return 'positive';
-      if (NEGATIVE_TAGS.has(tag)) return 'negative';
+      const key = String(tag ?? '').toUpperCase();
+      if (POSITIVE_TAGS.has(key)) return 'positive';
+      if (NEGATIVE_TAGS.has(key)) return 'negative';
+      if (MIRROR_TAGS.has(key)) return 'mirror';
       return 'neutral';
     },
 
+    /** "SELF_DISCLOSURE" / "self-disclosure" → "self disclosure". */
     tagLabel(tag) {
-      return tag.toLowerCase().replaceAll('_', ' ');
+      return String(tag ?? '').toLowerCase().replace(/[_-]+/g, ' ').trim() || 'signal';
+    },
+
+    /**
+     * "Why this score": verdict.components as [{key, label, value}], numeric entries only.
+     * Absent or empty (older fixtures/recordings) → [] and the template renders nothing.
+     */
+    scoreParts(verdict) {
+      const parts = verdict?.components;
+      if (!parts || typeof parts !== 'object') return [];
+      return Object.entries(parts)
+        .filter(([, value]) => Number.isFinite(Number(value)))
+        .map(([key, value]) => ({
+          key,
+          label: COMPONENT_LABELS[key] ?? this.tagLabel(key),
+          value: Math.max(0, Math.min(100, Math.round(Number(value)))),
+        }));
+    },
+
+    /** verdict.metrics as one compact line, e.g. "lsm 0.82 · followup rate 0.40". */
+    metricsLine(verdict) {
+      const metrics = verdict?.metrics;
+      if (!metrics || typeof metrics !== 'object') return '';
+      return Object.entries(metrics)
+        .filter(([, value]) => Number.isFinite(Number(value)))
+        .map(([key, value]) => `${this.tagLabel(key)} ${Number(value).toFixed(2)}`)
+        .join(' · ');
+    },
+
+    // ---- profile helpers (dating-card details)
+
+    avatarUrl,
+
+    /** "Product designer · Lisbon": whatever of job/city we know, so partial data still reads well. */
+    profileLine(person) {
+      return [person?.job, person?.city].filter(Boolean).join(' · ');
+    },
+
+    /** "Maya, 29" when the age is known, else just the name. */
+    nameAge(person) {
+      if (!person) return '';
+      return person.age ? `${person.name}, ${person.age}` : person.name;
     },
 
     signedDelta(value) {
@@ -959,12 +1197,20 @@ document.addEventListener('alpine:init', () => {
       return this.screen === 'onboarding' || this.screen === 'dates';
     },
 
+    /** During onboarding the curtain has no lanes to show; lifting it annotates the chat instead. */
     get curtainAvailable() {
-      return this.screen === 'dates' || this.screen === 'final';
+      return this.screen === 'onboarding' || this.screen === 'dates' || this.screen === 'final';
     },
 
     get splitView() {
-      return this.curtainOpen && this.curtainAvailable;
+      return this.curtainOpen && (this.screen === 'dates' || this.screen === 'final');
+    },
+
+    /** "why I asked" line under a companion bubble; '' when the replay has no annotations. */
+    whyAsked(line) {
+      const parts = [line.reveals && `Reveals: ${line.reveals}`, line.basis].filter(Boolean);
+      if (line.probe) parts.unshift(`Probe: ${this.tagLabel(line.probe)}`);
+      return parts.join(' · ');
     },
 
     toggleCurtain() {
