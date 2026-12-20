@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from app.companion import (CompanionState, build_twin, companion_reply, dispute_trait,
                            load_onboarding, paper_twin_gaps, state_from_persona)
 from app.db import db_path, init_db, load_personas
+from app.privacy import masks_for, public_candidate, reveal_payload
 from app.dates import DateHub
 from app.llm import get_llm
 from app.matcher import pick_dates, rank_matches
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI):
     app.state.personas = {p["id"]: Persona(**p) for p in load_personas()}
     app.state.companions: dict[str, CompanionState] = {}
     app.state.dates = DateHub(app.state.db, app.state.llm)
+    app.state.date_masks = {}          # date_id -> privacy.Mask for the partner (app/privacy.py)
     yield
     await app.state.dates.shutdown()
     app.state.db.close()
@@ -168,7 +170,9 @@ def matches(persona_id: str):
         pick_dates(candidates)                    # marks the paper's and the twin's pick
     except ValueError:
         pass                                      # nobody eligible: the list says why
-    return [c.model_dump() for c in candidates]
+    # Before a mutual yes nobody is identified: aliases only (app/privacy.py).
+    masks = masks_for(human, candidates)
+    return [public_candidate(c, masks[c.persona_id]) for c in candidates]
 
 
 class DatesIn(BaseModel):
@@ -185,13 +189,16 @@ async def start_dates(body: DatesIn):
         raise HTTPException(409, "No eligible matches for this person yet.")
 
     by_id = {c.persona_id: c for c in candidates}
+    masks = masks_for(human, candidates)
     # Only one eligible match means both picks are the same person: run one date, not two.
     picks = [paper_pick] if paper_pick == twin_pick else [paper_pick, twin_pick]
-    date_ids = [
-        app.state.dates.start(f"{human.id}-{pid}-{uuid.uuid4().hex[:6]}", human,
-                              app.state.personas[pid], by_id[pid].paper_score)
-        for pid in picks
-    ]
+    date_ids = []
+    for pid in picks:
+        # The id goes to the browser, so it must not name the partner.
+        date_id = f"{human.id}-{uuid.uuid4().hex[:10]}"
+        app.state.date_masks[date_id] = masks[pid]
+        app.state.dates.start(date_id, human, app.state.personas[pid], by_id[pid].paper_score)
+        date_ids.append(date_id)
     return {"date_ids": date_ids}
 
 
@@ -203,9 +210,25 @@ async def dates_stream(ids: str):
 
     async def events():
         async for event in app.state.dates.follow(date_ids):
-            yield sse(event.model_dump())
+            for public in public_events(event.model_dump()):
+                yield sse(public)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)
+
+
+def public_events(event: dict) -> list[dict]:
+    """A date event as the human may see it: the partner masked, revealed only on a mutual yes."""
+    mask = app.state.date_masks.get(event["date_id"])
+    if mask is None:                              # not a browser-started date (tests, CLI)
+        return [event]
+    public = mask.apply(event)
+    if public["type"] == "status" and "partner" in public["payload"]:
+        public["payload"]["partner"] = {"id": mask.anon_id, "name": mask.alias, "city": None}
+    events = [public]
+    if event["type"] == "verdict" and event["payload"].get("intro_unlocked"):
+        events.append({"type": "reveal", "date_id": event["date_id"],
+                       "payload": reveal_payload(app.state.personas[mask.real_id], mask)})
+    return events
 
 
 class AnswerIn(BaseModel):

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -67,10 +68,15 @@ def test_unknown_things_are_404s(client):
     assert client.get("/api/dates/stream", params={"ids": "nope"}).status_code == 404
 
 
-def test_matches_mark_the_paper_and_twin_picks(client):
-    picks = {c["pick"]: c["persona_id"] for c in client.get("/api/matches/maya").json()
-             if c["pick"]}
-    assert picks == {"paper": "leo", "twin": "pranav"}
+def test_matches_mark_the_picks_without_identifying_anyone(client):
+    matches = client.get("/api/matches/maya").json()
+    picks = {c["pick"]: c["name"] for c in matches if c["pick"]}
+    assert picks == {"paper": "Match A", "twin": "Match C"}
+    raw = json.dumps(matches).lower()
+    for secret in ("leo", "pranav", "sam", "melbourne", "photographer", "smoking"):
+        assert not re.search(rf"\b{secret}\b", raw), secret   # no name, id, city, job or private fact
+    blocked = next(c for c in matches if c["status"] == "blocked_handshake")
+    assert blocked["reason"] == "Didn't pass your dealbreaker check"
 
 
 def test_companion_chat_needs_live_mode(client):
