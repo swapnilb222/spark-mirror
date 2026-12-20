@@ -28,6 +28,9 @@ class LiveDate:
         self.changed = asyncio.Condition()
         self.done = False
         self.pending_answer: asyncio.Future | None = None
+        self.partner_id: str | None = None   # whose photo the gate shows (server-side only)
+        self.gate_open = False               # between photo_gate and photo_answer
+        self.revealed = False                # the verdict unlocked the intro
 
 
 class DateHub:
@@ -48,6 +51,7 @@ class DateHub:
             (date_id, a.id, b.id, self.llm.mode, paper_score))
         self.db.commit()
         self.dates[date_id] = LiveDate()
+        self.dates[date_id].partner_id = b.id
         task = asyncio.create_task(self._run(date_id, a, b, paper_score))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)   # keep a reference until it finishes
@@ -63,10 +67,16 @@ class DateHub:
     async def _emit(self, event: DateEvent) -> None:
         self._save(event)
         live = self.dates[event.date_id]
-        if event.type == "pause" and live.pending_answer is None:
+        if event.type in ("pause", "photo_gate") and live.pending_answer is None:
             # Open the answer slot before anyone can see the pause: a fast client must never
             # get a 409 for answering a question it has already been shown.
             live.pending_answer = asyncio.get_running_loop().create_future()
+        if event.type == "photo_gate":
+            live.gate_open = True
+        elif event.type == "photo_answer":
+            live.gate_open = False
+        elif event.type == "verdict":
+            live.revealed = bool(event.payload.get("intro_unlocked"))
         async with live.changed:
             live.events.append(event)
             live.changed.notify_all()
@@ -81,6 +91,11 @@ class DateHub:
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
+
+    def photo_visible(self, date_id: str) -> bool:
+        """The partner's photo may be served only while the gate is open or after a reveal."""
+        live = self.dates.get(date_id)
+        return bool(live and live.partner_id and (live.gate_open or live.revealed))
 
     # ------------------------------------------------------------ the relay
 

@@ -26,6 +26,7 @@ from app.guardrails import check_speech
 from app.handshake import run_handshake
 from app.llm import LLM, LLMError
 from app.models import DateEvent, DirectorEvent, Persona, TurnOutput, Verdict
+from app.photo_gate import GATE_DEADLINE_S, apply_gate, gate_payload, human_record, is_met, persona_record
 from app.prompts import (
     DATE_TURNS, DIRECTOR_SCRIPT, EXCHANGE_TAGS, FINAL_CHECKPOINT, RECEIVER_TAGS, SCENES,
     Checkpoint, checkpoint_before, chip_for_answer, chip_for_persona, director_events, earlier,
@@ -249,14 +250,18 @@ class DateRun:
         return _evaluator().running_chemistry(own)
 
     async def ask(self, cp: Checkpoint) -> tuple[str, str]:
+        return await self.ask_relay(cp.question, list(cp.chips), RELAY_TIMEOUT_S,
+                                    f"checkpoint {cp.number}")
+
+    async def ask_relay(self, question: str, chips: list[str], deadline_s: float,
+                        what: str) -> tuple[str, str]:
         try:
             return await asyncio.wait_for(
-                self.ask_human(self.date_id, cp.question, list(cp.chips), RELAY_TIMEOUT_S),
-                RELAY_TIMEOUT_S + RELAY_SAFETY_MARGIN_S,
+                self.ask_human(self.date_id, question, chips, deadline_s),
+                deadline_s + RELAY_SAFETY_MARGIN_S,
             )
         except Exception:   # a broken relay must not end the date; treat it as no answer
-            log.warning("checkpoint %s of %s got no answer", cp.number, self.date_id,
-                        exc_info=True)
+            log.warning("%s of %s got no answer", what, self.date_id, exc_info=True)
             return "", "timeout"
 
     # ------------------------------------------------------------ turns
@@ -319,9 +324,24 @@ class DateRun:
                                               self.call_prefix(), checkpoints=self.checkpoints)
         for vote in verdict.votes:
             await self.send("vote", vote.model_dump())
+        if verdict.intro_unlocked:      # both twins and both humans said yes: now the faces
+            verdict = await self.photo_gate(verdict)
         await self.send("verdict", verdict.model_dump())
         await self.set_status("done")
         return verdict
+
+    async def photo_gate(self, verdict: Verdict) -> Verdict:
+        """Show each human the other's photo (no name) and ask. Only a mutual yes keeps the intro;
+        no answer in time counts as no. No LLM call: the narration stays as recorded."""
+        payload = gate_payload(self.date_id, self.a, verdict)
+        await self.send("photo_gate", payload)
+        await self.set_status("awaiting_human")
+        answer, source = await self.ask_relay(payload["question"], payload["chips"],
+                                              GATE_DEADLINE_S, "photo gate")
+        answers = [human_record(self.a, answer, source), persona_record(self.b)]
+        await self.send("photo_answer", {"answers": answers, "met": is_met(answers)})
+        await self.set_status("running")
+        return apply_gate(verdict, self.a, self.b, answers)
 
 
 def _error_message(exc: Exception) -> str:

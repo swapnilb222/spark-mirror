@@ -114,7 +114,7 @@ async def run_one_date(tmp_path, answer: str | None):
     events = []
     async for event in hub.follow(["d1"]):
         events.append(event)
-        if event.type == "pause":
+        if event.type in ("pause", "photo_gate"):
             await asyncio.sleep(0)                  # let the orchestrator start waiting
             while not hub.answer("d1", answer or "", timed_out=answer is None):
                 await asyncio.sleep(0.01)

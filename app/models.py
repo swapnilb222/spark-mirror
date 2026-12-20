@@ -193,6 +193,7 @@ class Verdict(BaseModel):
 class DateEvent(BaseModel):
     """One Server-Sent Event on a date stream. See CLAUDE.md > Contracts for payloads."""
     type: Literal["status", "handshake", "director", "turn", "guardrail", "pause", "resume",
-                  "checkpoint", "vote", "verdict", "reveal", "error"]   # reveal: mutual yes only
+                  "checkpoint", "vote", "photo_gate", "photo_answer", "verdict", "reveal", "error"]
+    # reveal: mutual yes only, after the photo gate
     date_id: str
     payload: dict

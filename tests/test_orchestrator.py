@@ -9,6 +9,7 @@ import pytest
 from app.db import load_personas
 from app.llm import LLMUnavailableError
 from app.models import Persona, TurnOutput, Verdict, Vote
+from app.photo_gate import GATE_CHIPS
 from app.orchestrator import DateSpec, TwinSeat, run_date, run_dates_concurrently
 from app.prompts import CHECKPOINTS, DATE_TURNS, chip_for_answer, chip_for_persona
 
@@ -57,11 +58,14 @@ def evaluator(monkeypatch):
     return fake
 
 
-def answering(*answers: str, source: str = "human"):
-    """ask_human that gives answers[i] at the i-th checkpoint (the last one repeats)."""
+def answering(*answers: str, source: str = "human", gate: int | None = 0):
+    """ask_human that gives answers[i] at the i-th checkpoint (the last one repeats). The photo
+    gate (after the votes) gets chip `gate` (0 = yes); gate=None answers it like a checkpoint."""
     asked = []
 
     async def ask_human(date_id, question, chips, timeout_s):
+        if gate is not None and tuple(chips) == GATE_CHIPS:
+            return chips[gate], source
         asked.append(question)
         return answers[min(len(asked), len(answers)) - 1], source
     return ask_human
@@ -110,8 +114,10 @@ def test_full_date_has_three_scenes_and_18_turns(evaluator):
     assert kinds.index("director") < pause < resume < first_turn_3
     # c4 comes after the goodbye and before the votes.
     last_turn = max(i for i, k in enumerate(kinds) if k == "turn")
+    # then the photo gate (an intro-eligible date): both humans see a photo before the verdict.
     assert kinds[last_turn + 1:] == ["pause", "status", "resume", "status", "checkpoint",
-                                     "vote", "vote", "verdict", "status"]
+                                     "vote", "vote", "photo_gate", "status", "photo_answer",
+                                     "status", "verdict", "status"]
     assert events[-1].payload["state"] == "done"
 
 
@@ -271,7 +277,7 @@ def test_a_relay_that_raises_is_treated_as_a_timeout(evaluator):
 def test_status_goes_awaiting_human_during_each_pause(evaluator):
     _, events = date("maya", "leo", FakeLLM())
     states = [p["state"] for p in of_type(events, "status")]
-    assert states == ["running"] + ["awaiting_human", "running"] * 4 + ["done"]
+    assert states == ["running"] + ["awaiting_human", "running"] * 5 + ["done"]   # 4 checkpoints + gate
 
 
 # ---------------------------------------------------------------- isolation and guardrails

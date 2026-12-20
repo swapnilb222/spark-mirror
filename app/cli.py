@@ -3,6 +3,7 @@
     python -m app.cli date maya leo
     python -m app.cli date maya leo --answer 1 --turns 4        # cheap check of the café mix-up
     python -m app.cli date dev clara --answer 2,0,auto,2        # one answer per checkpoint
+    python -m app.cli date maya pranav --answer 0,0,0,0,1       # 5th = photo gate (0 yes, 1 no)
     MODE=live python -m app.cli date maya leo --record maya     # live run, saved for replay
 
 Speech is printed plainly; everything the partner never sees (thoughts, tags, chemistry) is
@@ -18,6 +19,7 @@ import sys
 from app.db import load_personas
 from app.llm import RECORDINGS_DIR, Recorder, get_llm
 from app.matcher import paper_score
+from app.photo_gate import GATE_CHIPS
 from app.models import DateEvent, Persona
 from app.orchestrator import run_date
 from app.prompts import CHECKPOINTS, DATE_TURNS
@@ -90,6 +92,18 @@ def show_checkpoint(p: dict) -> str:
     return style("\n".join([f"-- checkpoint {p['checkpoint']} answers:", *lines]), "36")
 
 
+def show_photo_gate(p: dict) -> str:
+    chips = "  ".join(f"[{i}] {chip}" for i, chip in enumerate(p["chips"]))
+    return style(f"\n|| photo gate, paused for the human ({p['deadline_s']:.0f}s): {p['question']}\n"
+                 f"   {chips}\n   photo: {p['photo_url']}", "36")
+
+
+def show_photo_answer(p: dict) -> str:
+    lines = [f"   {a['side']} {a['persona_id']}: \"{a['answer']}\" ({a['source']})"
+             for a in p["answers"]]
+    return style("\n".join([f"-- photo gate answers (met: {p['met']}):", *lines]), "36")
+
+
 def show_vote(p: dict) -> str:
     return f"{bold('vote')} {p['persona_id']}: {'YES' if p['yes'] else 'no'} - {p['reason']}"
 
@@ -113,6 +127,7 @@ PRINTERS = {
     "status": show_status, "handshake": show_handshake, "turn": show_turn,
     "director": show_director, "guardrail": show_guardrail, "pause": show_pause,
     "resume": show_resume, "checkpoint": show_checkpoint, "vote": show_vote,
+    "photo_gate": show_photo_gate, "photo_answer": show_photo_answer,
     "verdict": show_verdict, "error": show_error,
 }
 
@@ -134,29 +149,32 @@ class Printer:
 # ---------------------------------------------------------------- the command
 
 CHOICES = ("0", "1", "2", "auto")
+GATE_ANSWERS = len(CHECKPOINTS) + 1     # the four checkpoints, then the photo gate
 
 
 def parse_answers(value: str) -> list[str]:
     """'1' (every checkpoint) or '2,0,auto,2' (one per checkpoint, in order)."""
     answers = [v.strip() for v in value.split(",")]
-    if not 1 <= len(answers) <= len(CHECKPOINTS) or any(a not in CHOICES for a in answers):
+    if not 1 <= len(answers) <= GATE_ANSWERS or any(a not in CHOICES for a in answers):
         raise argparse.ArgumentTypeError(
-            f"use one of {'|'.join(CHOICES)}, or up to {len(CHECKPOINTS)} of them comma-separated")
+            f"use one of {'|'.join(CHOICES)}, or up to {GATE_ANSWERS} of them comma-separated")
     return answers
 
 
 def scripted_answer(choices: list[str]):
     """The checkpoint callback: a fixed chip index per checkpoint (the last one repeats), or
-    'auto' to let the twin's own persona answer."""
+    'auto' to let the twin's own persona answer. The fifth value answers the photo gate (0 = yes,
+    1 or 2 = no); there 'auto' means yes, since a real timeout there would mean no."""
     asked = 0
 
     async def ask_human(date_id: str, question: str, chips: list[str], timeout_s: float):
         nonlocal asked
         choice = choices[min(asked, len(choices) - 1)]
         asked += 1
+        gate = tuple(chips) == GATE_CHIPS
         if choice == "auto":
-            return "", "timeout"
-        return chips[int(choice)], "human"
+            return (chips[0], "human") if gate else ("", "timeout")
+        return chips[min(int(choice), len(chips) - 1)], "human"
     return ask_human
 
 
@@ -195,7 +213,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     date.add_argument("b", help="the match, e.g. leo")
     date.add_argument("--answer", type=parse_answers, default=["auto"], metavar="0|1|2|auto[,...]",
                       help="chip the human picks at each checkpoint, e.g. 2,0,auto,2 "
-                           "(auto = no answer: the persona answers)")
+                           "(auto = no answer: the persona answers); a 5th value answers "
+                           "the photo gate (0 yes, 1 no, auto yes)")
     date.add_argument("--turns", type=int, default=DATE_TURNS, choices=range(1, DATE_TURNS + 1),
                       metavar=f"1..{DATE_TURNS}", help="stop early (no verdict) to tune cheaply")
     date.add_argument("--record", metavar="NAME", help=f"save the run to {RECORDINGS_DIR.name}/NAME.json")
