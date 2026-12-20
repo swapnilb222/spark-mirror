@@ -55,7 +55,9 @@ class Mask:
         blank out their job and city wherever a twin mentions them."""
         value = re.sub(rf"\b{re.escape(self.real_name)}\b", self.alias, value, flags=re.IGNORECASE)
         for secret, placeholder in self.hidden:
-            value = re.sub(rf"\b{re.escape(secret)}\b", placeholder, value, flags=re.IGNORECASE)
+            # "as an operations lead" -> "as [their job]": the article goes with the secret.
+            value = re.sub(rf"\b(?:an?\s+)?{re.escape(secret)}\b", placeholder, value,
+                           flags=re.IGNORECASE)
         return value
 
     def apply(self, value):

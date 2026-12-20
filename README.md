@@ -80,8 +80,9 @@ What a judge sees in the demo:
    goodbye she is asked directly: *"After tonight, would you want to meet them?"* A human's "no"
    always wins over the twins.
 6. **Match A fails: "Mirror Trap"**: they both *called* themselves spontaneous; only he meant it.
-   She sees only her own twin's side of it, never his words. **Match C: mutual yes, so the name is
-   revealed: "It's a match: meet Pranav"**, and only now can she read the date.
+   She sees only her own twin's side of it, never his words. **Match C: mutual yes from the twins.**
+   Now, and only now, Maya sees his photo with the date summary, still without a name, and decides.
+   Both say yes: **"It's a match: meet Pranav"**, and only now can she read the date.
 7. *"Your profile picked Match A. Your twin picked Pranav."*
 
 Pick **Dev** for the story that shows why the date has to happen at all. Both his matches pass
@@ -140,7 +141,7 @@ python -m app.cli date maya leo            # watch a whole date, thoughts includ
 python -m app.cli date dev zara --turns 5  # stop after the café mix-up
 ```
 
-Groq's free tier allows **100 requests a day per model** and a date takes about 15. If a limit is
+Groq's free tier allows **100 requests a day per model** and a date takes about 21. If a limit is
 hit, the date stops with a clear message instead of hanging. Any OpenAI-compatible endpoint works
 (`LLM_BASE_URL`, `LLM_MODEL` in `.env`).
 
@@ -179,6 +180,16 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 - **Privacy by default.** Before a mutual yes the server sends the browser aliases only ("Match A")
   and opaque ids: no name, job, city, picture or which dealbreaker failed, and the partner's name is
   masked in every line (`app/privacy.py`). The conversation can be read only after a match.
+- **Faces: a photo gate, decided by humans.** Looks matter a lot at a first meeting, and about half
+  of finding a face attractive is private taste, so no model can judge it for you. The AI never
+  rates faces. After the twins' mutual yes, each human sees the other's photo and the date summary,
+  still without a name, and says yes or no. Only a mutual yes reveals who it is; no answer is a no.
+- **Real accounts, done carefully.** Sign up (18+, explicit consent), scrypt-hashed passwords,
+  HttpOnly SameSite session cookies (only a hash of the token is stored), a CSRF header, rate limits,
+  photos re-encoded on upload so EXIF and GPS data are stripped and served only to their owner (or
+  to a match at the photo gate), and account deletion that removes everything. Selfie verification
+  sits behind a provider interface; the bundled verifier is a **demo stub, labelled as such**: it
+  checks for a real image and does no face matching (production uses a liveness vendor: see the plan).
 - **Guardrails in code, not just prompts**, on every message before the partner sees it: no
   personal details (phone, email, socials, workplace, address), no real-world commitments ("see
   you Friday"), and a twin may never claim to be fine with its own human's dealbreaker. Blocked
@@ -216,6 +227,8 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 | Dealbreakers asked directly, style inferred | A guessed dealbreaker would be a broken guardrail. |
 | Privacy before a match, enforced on the server | The whole point is that you only meet, or even learn who someone is, after a mutual yes. Hiding names in the page isn't enough; the browser never receives them. |
 | A longer date with humans checking in on both sides | Matching twins on traits would make the date pointless; chemistry is pair-specific and shows only in the interaction, and the humans' own reactions count. |
+| Faces judged by people, at a photo gate after the date | Attraction is partly private taste, so a model can't judge it, and face-rating AI carries bias and biometric-law risk. Showing the photo after the date means you see the face already knowing why your twin liked them. |
+| Real accounts, verification as a labelled stub | Accounts, sessions and photo handling are built properly; real liveness checking needs a vendor, and a fake check presented as real would mislead. |
 | Both dates at once, one question for both | Shows suspend-and-resume; the human is never asked the same thing twice. |
 
 ## Edge cases handled
@@ -229,8 +242,12 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 - A browser tab closed during a pause: the date falls back to the persona after 120 s.
 - A judge picks a relay answer whose branch was not recorded: replay follows a recorded branch.
 - Only one eligible match: one date instead of two.
+- No answer at the photo gate: no intro. A timeout never says yes for you.
+- Uploads that aren't images, are too big, or are pixel bombs are refused; a 7th photo too.
+- Wrong password: a generic error, and repeated failures are rate limited.
 
-**Known limits.** In replay mode you cannot chat as yourself; that needs live mode. The free tier's
+**Known limits.** In replay mode you can create an account, fill in your profile and upload
+photos, but building your own twin (chatting with the companion) needs live mode. The free tier's
 daily limit allows only a few live dates per day. The guardrails are pattern-based and can miss an
 unusual phrasing. A twin built from a few messages is a sketch of a person, which is why every
 trait shows its confidence and its source quote.
@@ -246,7 +263,10 @@ app/
   companion.py     onboarding, traits, disputes       llm.py        live / record / replay
   models.py        shared schemas                     cli.py        run a date in the terminal
   metrics.py       transcript metrics (LSM, follow-ups, reciprocity, repair)
-data/personas.json        the cast (2 demo humans, 6 matches)
+  privacy.py       aliases and masking before a match photo_gate.py faces after the date
+  accounts.py      sign-up, sessions, profile, photos verification.py  selfie check (demo stub)
+  images.py        upload checks, EXIF-stripping re-encode
+data/personas.json        the cast (2 demo humans, 7 matches)
 data/onboarding/          scripted onboarding chats for the demo humans
 data/recordings/          recorded model replies for replay mode
 static/                   the whole frontend (index.html, app.js, styles.css)
@@ -268,7 +288,8 @@ at runtime.
 The full plan is in [`docs/full-app-plan.md`](docs/full-app-plan.md). The most important open
 question is whether twin chemistry predicts *human* chemistry; the plan tests it by introducing
 some users to their paper pick and others to their twin pick, and comparing who wants a second date.
-Beyond that: a real user pool and live onboarding for everyone; Postgres and a durable workflow engine for
+Beyond that: users dating each other (today a new account dates the seeded matches); phone or
+email codes and Sign in with Apple/Google; a real liveness vendor and photo moderation; Postgres and a durable workflow engine for
 dates that pause for days; a probe router so humans are not asked too often; prompt caching and
 batching to cut cost; stopping a date early when it is clearly over.
 

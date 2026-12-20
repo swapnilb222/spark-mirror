@@ -459,3 +459,11 @@ def test_accounts_survive_a_restart(tmp_path, monkeypatch):
     assert [p["id"] for p in user_personas(again)] == ["u-abc"]
     assert again.execute("SELECT COUNT(*) FROM personas WHERE role = 'match'").fetchone()[0] > 0
     again.close()
+
+
+def test_me_returns_the_saved_profile_for_editing(client):
+    signup(client)
+    client.put("/api/me/profile", json=PROFILE, headers=CSRF)
+    profile = client.get("/api/me").json()["user"]["profile"]
+    assert profile["city"] == PROFILE["city"] and profile["gender"] == PROFILE["gender"]
+    assert profile["facts"] == PROFILE["facts"] and profile["dealbreakers"] == PROFILE["dealbreakers"]

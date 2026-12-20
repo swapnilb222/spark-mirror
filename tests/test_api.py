@@ -208,4 +208,4 @@ def test_mask_blanks_the_partners_job_and_city():
     mask = Mask("leo", "Leo", "Match A", "m-1", (("Photographer", "[their job]"),
                                                  ("Melbourne", "[their city]")))
     assert mask.text("Leo, a photographer from Melbourne") == \
-        "Match A, a [their job] from [their city]"
+        "Match A, [their job] from [their city]"

@@ -16,6 +16,7 @@ Mounted by app/main.py under /api. The security choices, in one place:
 
 import hashlib
 import hmac
+import json
 import base64
 import functools
 import os
@@ -317,7 +318,21 @@ def user_json(db: sqlite3.Connection, user: sqlite3.Row) -> dict:
             "profile_complete": user["persona_id"] is not None,
             "verification": verified["status"] if verified else "none",
             "photos": [{"id": p["id"], "url": f"/api/photos/{p['id']}"} for p in photos],
-            "persona_id": user["persona_id"]}
+            "persona_id": user["persona_id"], "profile": _profile_json(db, user["persona_id"])}
+
+
+def _profile_json(db: sqlite3.Connection, persona_id: str | None) -> dict | None:
+    """The saved profile in the shape PUT /api/me/profile takes, so the form can be prefilled."""
+    row = persona_id and db.execute("SELECT data FROM personas WHERE id = ?", (persona_id,)).fetchone()
+    if not row:
+        return None
+    p = json.loads(row["data"])
+    paper = p.get("paper", {})
+    return {"gender": p.get("gender"), "interested_in": p.get("interested_in", []),
+            "city": p.get("city"), "job": p.get("job"), "headline": paper.get("headline", ""),
+            "self_traits": paper.get("self_traits", []), "values": paper.get("values", []),
+            "interests": paper.get("interests", []), "facts": p.get("facts", {}),
+            "dealbreakers": [d["fact"] for d in p.get("dealbreakers", [])]}
 
 
 def _age(born: date, today: date | None = None) -> int:

@@ -18,6 +18,8 @@
 const FIXTURE_MODE = new URLSearchParams(window.location.search).get('fixture') === '1';
 const TOTAL_TURNS = 18;
 const MAX_RELAY_TEXT = 280;
+/** Sent on every state-changing request; the server refuses account calls without it (CSRF defence). */
+const CSRF_HEADER = 'X-Spark-CSRF';
 
 /** A date has three scenes of six turns; each one adds a different kind of pressure. */
 const SCENES = [
@@ -40,7 +42,7 @@ const SPEEDS = { '1x': 1, '2x': 2, skip: Infinity };
 
 const ONBOARDING_EVENTS = ['message', 'trait', 'dealbreaker', 'accuracy', 'done', 'error'];
 const DATE_EVENTS = ['status', 'handshake', 'director', 'turn', 'guardrail', 'pause', 'resume',
-  'checkpoint', 'vote', 'verdict', 'reveal', 'error'];
+  'checkpoint', 'vote', 'photo_gate', 'photo_answer', 'verdict', 'reveal', 'error'];
 
 const CLASH_LABELS = {
   MIRROR_TRAP: 'Mirror Trap',
@@ -102,7 +104,7 @@ const LANE_COLORS = ['#338ced', '#f0609e'];
 // human rhythm so a judge can actually read along.
 const DATE_EVENT_DELAYS = {
   status: 0, handshake: 900, director: 1300, guardrail: 900, pause: 600, resume: 500,
-  checkpoint: 400, vote: 900, verdict: 1200, reveal: 900, error: 0,
+  checkpoint: 400, vote: 900, photo_gate: 800, photo_answer: 900, verdict: 1200, reveal: 900, error: 0,
 };
 const ONBOARDING_EVENT_DELAYS = { trait: 550, dealbreaker: 450, accuracy: 150, done: 300, error: 0 };
 
@@ -125,6 +127,52 @@ function textLength(text) {
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ---- accounts: what the forms offer (the server validates again; these only shape the form)
+
+const GENDERS = [
+  { value: 'man', label: 'Man', plural: 'Men' },
+  { value: 'woman', label: 'Woman', plural: 'Women' },
+  { value: 'non-binary', label: 'Non-binary', plural: 'Non-binary people' },
+];
+/** Four yes/no facts; each can also be a dealbreaker. `rejects` is what the dealbreaker says in plain words. */
+const FACT_QUESTIONS = [
+  { key: 'smokes', ask: 'I smoke', rejects: 'Someone who smokes', label: 'Smoking' },
+  { key: 'drinks_heavily', ask: 'I drink heavily', rejects: 'Someone who drinks heavily', label: 'Heavy drinking' },
+  { key: 'rude_to_staff', ask: "I'm sometimes rude to waiters, drivers, staff", rejects: 'Someone who is rude to service staff', label: 'Rudeness to service staff' },
+  { key: 'wants_long_term', ask: "I'm looking for something long-term", rejects: 'Someone who does not want anything long-term', label: 'Not wanting anything long-term' },
+];
+const PROFILE_CHIP_GROUPS = [
+  { field: 'self_traits', title: 'How I would describe myself', hint: 'e.g. curious, easygoing' },
+  { field: 'values', title: 'What matters to me', hint: 'e.g. honesty, family' },
+  { field: 'interests', title: 'Into lately', hint: 'e.g. climbing, sourdough' },
+];
+const MAX_PHOTOS = 6;
+const MAX_CHIPS = 8;
+const MAX_CHIP_CHARS = 40;
+/** The companion's first line (the server opens every conversation with the same words). */
+const COMPANION_OPENING = "Hey! I'm your companion, basically the friend who asks too many questions so your twin doesn't have to. "
+  + 'Heads-up: some things I ask may shape how your twin acts on dates. '
+  + "Me first: I've been weirdly into sourdough videos this week. What's something you've been into lately that you could talk about forever?";
+const SIGNED_IN_HINT = 'sparkMirrorSignedIn';   // so a visitor who never signed in doesn't probe /api/me and log a 401
+
+function emptyProfileForm() {
+  return {
+    gender: '', interested_in: [], city: '', job: '', headline: '',
+    self_traits: [], values: [], interests: [],
+    facts: { smokes: null, drinks_heavily: null, rude_to_staff: null, wants_long_term: null },
+    dealbreakers: [],
+  };
+}
+
+/** Rough password hint: the server enforces the real rule (10+ characters, not a common one). */
+function passwordStrength(password) {
+  const length = [...password].length;
+  if (length === 0) return { level: 0, text: 'At least 10 characters. A few random words work well.' };
+  if (length < 10) return { level: 1, text: `${10 - length} more character${10 - length === 1 ? '' : 's'} to go.` };
+  if (new Set(password.toLowerCase()).size < 4) return { level: 1, text: 'Too repetitive. Try a longer phrase.' };
+  return length >= 14 ? { level: 3, text: 'Strong.' } : { level: 2, text: 'Good. Longer is stronger.' };
+}
 
 // ---------------------------------------------------------------- 2. event normalisation
 
@@ -209,7 +257,8 @@ function createHttpApi() {
 
     postJson: (path, body) => fetchJson(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', [CSRF_HEADER]: '1' },
+      credentials: 'same-origin',
       body: JSON.stringify(body),
     }),
 
@@ -234,6 +283,72 @@ function createHttpApi() {
       return { close: () => source.close() };
     },
   };
+}
+
+// ---- account requests (forms need the server's own words, so they don't use fetchJson)
+
+class AccountError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const FIELD_LABELS = {
+  email: 'Email', password: 'Password', name: 'Name', birthdate: 'Birthdate', gender: 'Gender',
+  interested_in: 'Interested in', city: 'City', job: 'Job', headline: 'Headline',
+  self_traits: 'Traits', values: 'Values', interests: 'Interests', facts: 'Facts', dealbreakers: 'Dealbreakers',
+};
+const STATUS_FALLBACKS = {
+  400: 'That did not go through. Check the form and try again.',
+  401: 'Please sign in.',
+  403: 'The server refused that request.',
+  409: 'That conflicts with what is already saved.',
+  413: 'That file is too large (5 MB at most).',
+  415: 'That file type is not supported. Use a JPEG, PNG or WebP photo.',
+  422: 'Some of that is not valid. Check the form and try again.',
+  429: 'Too many attempts. Try again in a few minutes.',
+};
+
+/** FastAPI sends `detail` as a string (our own errors) or a list (validation); both become one sentence. */
+function detailText(detail, status) {
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map(item => {
+      const field = FIELD_LABELS[[...(item.loc ?? [])].reverse().find(part => FIELD_LABELS[part])] ?? '';
+      const message = String(item.msg ?? 'is not valid').replace(/^Value error, /, '');
+      return field ? `${field}: ${message}` : message;
+    }).join(' ');
+  }
+  return STATUS_FALLBACKS[status] ?? `Something went wrong (${status}).`;
+}
+
+/** JSON or FormData in, parsed JSON (or null for a 204) out. Throws AccountError with a readable message. */
+async function accountRequest(method, path, body) {
+  if (FIXTURE_MODE) throw new AccountError(0, 'Accounts need the real server. Open the page without ?fixture=1.');
+  const headers = { [CSRF_HEADER]: '1' };
+  const options = { method, headers, credentials: 'same-origin' };
+  if (body instanceof FormData) {
+    options.body = body;
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new AccountError(0, "Can't reach the Spark Mirror server. Is it running?");
+  }
+  if (response.status === 204) return null;
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // An empty or non-JSON body: the status code alone decides the message.
+  }
+  if (!response.ok) throw new AccountError(response.status, detailText(data?.detail, response.status));
+  return data;
 }
 
 // Which fixture file answers which API path (only Maya has persona-specific fixtures).
@@ -288,15 +403,28 @@ function createFixtureApi() {
   async function playDate(events, emit) {
     let lastAnswer = null;      // {answer, chip, source, valence} from the latest pause
     let humanSaidNo = false;
+    let gateNo = null;          // set once the photo gate is answered "no" (or times out)
     for (const recorded of events) {
       await sleep(FIXTURE_SEND_GAP_MS);
       let event = recorded;
       if (event.type === 'checkpoint' && lastAnswer) event = withMyAnswer(event, lastAnswer);
-      if (event.type === 'verdict' && humanSaidNo) {
-        event = { ...event, payload: { ...event.payload, intro_unlocked: false } };
+      if (event.type === 'photo_answer') event = withMyGateAnswer(event, gateNo);
+      if (event.type === 'verdict' && (humanSaidNo || gateNo)) {
+        const summary = gateNo ? `${event.payload.summary} ${gateNo.sentence}` : event.payload.summary;
+        event = { ...event, payload: { ...event.payload, intro_unlocked: false, summary } };
       }
-      if (event.type === 'reveal' && humanSaidNo) continue;
+      if (event.type === 'reveal' && (humanSaidNo || gateNo)) continue;
       emit(event);
+      if (event.type === 'photo_gate') {
+        const { answer, source } = await waitForRelay(event.date_id);
+        const said = source === 'human' && answer === event.payload.chips?.[0];
+        gateNo = said ? null : {
+          source, sentence: source === 'human'
+            ? 'You passed after seeing their photo, so nothing was shared.'
+            : "You didn't answer the photo check, so nothing was shared.",
+        };
+        continue;
+      }
       if (event.type !== 'pause') continue;
       const { answer, source } = await waitForRelay(event.date_id);
       const chips = event.payload.chips ?? [];
@@ -306,6 +434,14 @@ function createFixtureApi() {
       if (checkpoint === FINAL_CHECKPOINT && chip === chips[chips.length - 1]) humanSaidNo = true;
       emit({ type: 'resume', date_id: event.date_id, payload: { turn, checkpoint, answer, source, chip } });
     }
+  }
+
+  /** The recording says yes on both sides; the judge's real answer replaces side a. */
+  function withMyGateAnswer(event, gateNo) {
+    const answers = (event.payload.answers ?? []).map(a => (a.side !== 'a' || !gateNo ? a : {
+      ...a, chip: 1, answer: 'Not for me', source: gateNo.source === 'human' ? 'human' : 'timeout',
+    }));
+    return { ...event, payload: { ...event.payload, answers, met: answers.every(a => a.chip === 0) } };
   }
 
   function withMyAnswer(event, mine) {
@@ -726,6 +862,7 @@ function isMaskedId(seed) {
 }
 
 const avatarCache = new Map();
+const ownPhotos = new Map();   // persona id → /api/photos/<id>, only ever for the signed-in user's own persona
 
 function cachedSvgUrl(key, build) {
   if (!avatarCache.has(key)) {
@@ -744,6 +881,7 @@ const CAST_PORTRAITS = new Set(['maya', 'dev', 'leo', 'pranav', 'sam', 'zara', '
  * A masked (or missing) id always gets the mystery avatar: no portrait before a reveal.
  */
 function avatarUrl(seed, crop = 'portrait') {
+  if (ownPhotos.has(seed)) return ownPhotos.get(seed);   // your own uploaded photo, on your own screens
   if (isMaskedId(seed)) return cachedSvgUrl(`mystery|${seed ?? ''}|${crop}`, () => mysteryAvatarSvg(String(seed ?? ''), crop));
   const id = String(seed ?? '').toLowerCase();
   // Big profile cards use a zoomed-out copy so the name overlay never sits on the face.
@@ -762,6 +900,8 @@ const runtime = {
   chart: null,
   clock: null,
   retry: null,          // what the error banner's "Try again" re-runs
+  objectUrls: new Set(), // blob: URLs for gate photos (fetched once, so a "no" never needs the route again)
+  toast: null,          // timer that clears the small confirmation banner
 };
 
 function closeStream(name) {
@@ -785,6 +925,8 @@ function stopEverything() {
   for (const name of [...runtime.pacers.keys()]) stopPacer(name);
   runtime.chart?.destroy();
   runtime.chart = null;
+  for (const url of runtime.objectUrls) URL.revokeObjectURL(url);
+  runtime.objectUrls.clear();
 }
 
 /**
@@ -818,6 +960,8 @@ function newLane(dateId, index, candidate) {
     handshake: null,
     pause: null,               // {turn, checkpoint, question, chips, deadline_s, endsAt, sent, answer}
     checkpoints: [],           // `checkpoint` events: both humans' answers (curtain shows both)
+    gate: null,                // the photo gate: {question, chips, summary, ..., endsAt, sent, photo}
+    gateAnswer: null,          // `photo_answer`: both humans' answers and whether they met
     verdict: null,
     showTranscript: false,     // product view: the date is readable only after a mutual yes
     error: null,
@@ -874,9 +1018,28 @@ document.addEventListener('alpine:init', () => {
     relayDrafts: {},           // date_id → free-text answer being typed
     relayAnswers: {},          // checkpointKey → the human's answer, reused for the other date
 
+    // ---- accounts
+    account: { user: null },
+    authForm: { name: '', email: '', password: '', birthdate: '', acceptTerms: false, acceptPhotoCheck: false },
+    loginForm: { email: '', password: '' },
+    profileForm: emptyProfileForm(),
+    chipDrafts: { self_traits: '', values: '', interests: '' },
+    formError: '',
+    formBusy: false,
+    menuOpen: false,
+    deleteOpen: false,
+    toastText: '',
+    selfieNote: '',
+    // the signed-in user's own companion chat (live mode)
+    companionDraft: '',
+    companionReady: false,
+    companionError: '',
+    companionSending: false,
+    companionFor: null,
+
     // shared helpers exposed to the template
     CLASH_LABELS, CLASH_EXPLAINERS, GUARDRAIL_LABELS, PICK_LABELS, DIRECTOR_ICONS, TOTAL_TURNS, MAX_RELAY_TEXT,
-    SCENES, TOTAL_CHECKPOINTS, FINAL_CHECKPOINT, CHECKPOINT_LABELS,
+    SCENES, TOTAL_CHECKPOINTS, FINAL_CHECKPOINT, CHECKPOINT_LABELS, GENDERS, FACT_QUESTIONS, PROFILE_CHIP_GROUPS, MAX_PHOTOS, MAX_CHIPS, MAX_CHIP_CHARS,
 
     init() {
       runtime.clock = setInterval(() => { this.now = Date.now(); }, 250);
@@ -890,6 +1053,7 @@ document.addEventListener('alpine:init', () => {
         const health = await runtime.api.getJson('/api/health');
         this.mode = health.mode === 'live' ? 'live' : 'replay';
         this.demoHumans = await runtime.api.getJson('/api/demo-humans');
+        this.loadAccount();
       } catch (error) {
         this.mode = 'offline';
         const hint = this.fixtureMode ? '' : ' · Start the server, or open this page with ?fixture=1 to use sample data.';
@@ -1121,6 +1285,8 @@ document.addEventListener('alpine:init', () => {
         },
         checkpoint: () => { lane.checkpoints.push(payload); },
         vote: () => {}, // curtain-only; the verdict repeats the votes for the product view
+        photo_gate: () => this.startGate(lane, payload),
+        photo_answer: () => this.applyPhotoAnswer(lane, payload),
         verdict: () => {
           lane.verdict = payload;
           lane.state = 'done';
@@ -1225,8 +1391,9 @@ document.addEventListener('alpine:init', () => {
     },
 
     secondsLeft(lane) {
-      if (!lane.pause) return 0;
-      return Math.max(0, Math.ceil((lane.pause.endsAt - this.now) / 1000));
+      const ask = this.activeAsk(lane);
+      if (!ask) return 0;
+      return Math.max(0, Math.ceil((ask.endsAt - this.now) / 1000));
     },
 
     /**
@@ -1276,14 +1443,104 @@ document.addEventListener('alpine:init', () => {
       this.postRelay(lane, { answer: text });
     },
 
-    async postRelay(lane, body) {
+    async postRelay(lane, body, slot = 'pause') {
       try {
         await runtime.api.postJson(`/api/relay/${encodeURIComponent(lane.id)}/answer`, body);
       } catch (error) {
         // Let the judge answer again; without an answer the date would stay paused forever.
-        if (lane.pause) lane.pause.sent = false;
+        if (lane[slot]) lane[slot].sent = false;
         this.showError(`Your answer didn't reach the date: ${error.message}`);
       }
+    },
+
+    // ---- the photo gate (after both twins said yes: each human sees the other's photo, no name)
+
+    /** The ask currently on screen for a lane: its photo gate if one is open, else a checkpoint. */
+    activeAsk(lane) {
+      return lane.gate && !lane.gateAnswer ? lane.gate : lane.pause;
+    },
+
+    get openGateLanes() {
+      return this.lanes.filter(lane => lane.gate && !lane.gateAnswer);
+    },
+
+    startGate(lane, payload) {
+      const deadlineMs = (payload.deadline_s ?? 45) * 1000;
+      lane.state = 'awaiting_human';
+      lane.gate = { ...payload, endsAt: Date.now() + deadlineMs, sent: false, choice: null, photo: null, photoFailed: false };
+      clearRelayTimer(lane.id);
+      runtime.relayTimers.set(lane.id, setTimeout(() => this.gateTimedOut(lane), deadlineMs));
+      this.loadGatePhoto(lane, payload.photo_url);
+    },
+
+    /** Fetch the photo once and show a blob: URL. The route 404s after a "no", so nothing re-reads it. */
+    async loadGatePhoto(lane, url) {
+      try {
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`photo ${response.status}`);
+        const blobUrl = URL.createObjectURL(await response.blob());
+        runtime.objectUrls.add(blobUrl);
+        if (lane.gateAnswer && !lane.gateAnswer.met) {      // answered "no" while it loaded
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        lane.gate.photo = blobUrl;
+      } catch {
+        if (lane.gate) lane.gate.photoFailed = true;
+      }
+    },
+
+    answerGate(lane, chip) {
+      if (!lane.gate || lane.gate.sent) return;
+      clearRelayTimer(lane.id);
+      lane.gate.sent = true;
+      lane.gate.choice = chip;
+      this.postRelay(lane, { answer: chip }, 'gate');
+    },
+
+    gateTimedOut(lane) {
+      runtime.relayTimers.delete(lane.id);
+      if (!lane.gate || lane.gate.sent || lane.gateAnswer) return;
+      lane.gate.sent = true;
+      this.postRelay(lane, { answer: '', timeout: true }, 'gate');
+    },
+
+    applyPhotoAnswer(lane, payload) {
+      clearRelayTimer(lane.id);
+      lane.gateAnswer = payload;
+      lane.state = 'running';
+      if (lane.gate && !payload.met && lane.gate.photo) {   // a no shares nothing: let go of the photo too
+        URL.revokeObjectURL(lane.gate.photo);
+        runtime.objectUrls.delete(lane.gate.photo);
+        lane.gate.photo = null;
+      }
+    },
+
+    /** Before a reveal the server leaves "[their job]" / "[their city]" in text; read it as plain words. */
+    softenMasks(text) {
+      return String(text ?? '').replaceAll('an [their job]', 'their job').replaceAll('[their job]', 'their job').replaceAll('[their city]', 'their city');
+    },
+
+    /** Your side of the gate: 'yes' | 'no' | 'timeout' | null (no gate on this date). */
+    myGateOutcome(lane) {
+      const mine = (lane.gateAnswer?.answers ?? []).find(a => a.side === 'a');
+      if (!mine) return null;
+      if (mine.chip === 0) return 'yes';
+      return mine.source === 'timeout' ? 'timeout' : 'no';
+    },
+
+    gatePassed(lane) {
+      return Boolean(lane.gateAnswer) && !lane.gateAnswer.met;
+    },
+
+    /** One plain sentence about how the gate ended, for the lane card and the final screen. */
+    gateOutcomeText(lane) {
+      if (!lane.gateAnswer) return '';
+      if (lane.gateAnswer.met) return 'You both said yes.';
+      const mine = this.myGateOutcome(lane);
+      if (mine === 'timeout') return "You didn't answer in time, so nothing was shared. We never say yes for you.";
+      if (mine === 'no') return 'You passed after seeing their photo, so nothing was shared. That call is always yours.';
+      return 'They passed, so nothing was shared.';
     },
 
     // ---- product-side helpers
@@ -1308,7 +1565,9 @@ document.addEventListener('alpine:init', () => {
       return {
         waiting: 'Getting ready…',
         running: lane.turn ? `Turn ${lane.turn} of ${TOTAL_TURNS} · ${sceneFor(lane.turn).label}` : 'Saying hello…',
-        awaiting_human: lane.pause?.checkpoint
+        awaiting_human: lane.gate && !lane.gateAnswer
+          ? 'Both twins said yes · waiting for your answer'
+          : lane.pause?.checkpoint
           ? `Paused · checkpoint ${lane.pause.checkpoint} of ${TOTAL_CHECKPOINTS}, your companion is asking you`
           : 'Paused · your companion has a quick question',
         done: 'Date finished',
@@ -1480,7 +1739,9 @@ document.addEventListener('alpine:init', () => {
       if (paperMissed) subline = 'The app found the match the paper missed.';
       else if (intros.length) subline = 'Your twin found someone worth meeting.';
       // The proof that the date adds something trait matching can't: a high twin fit that failed.
-      const twinFailed = twinPick?.verdict && !twinPick.verdict.intro_unlocked;
+      const twinPassed = twinPick && this.gatePassed(twinPick);   // the date went well; the human said no to the photo
+      if (twinPassed) subline = 'Your twin found a match. You saw them and decided it was not for you. That call is always yours.';
+      const twinFailed = twinPick?.verdict && !twinPick.verdict.intro_unlocked && !twinPassed;
       const traitNote = twinFailed
         ? `Trait matching rated ${twinPick.partner.name} highly; the date showed why not.`
         : '';
@@ -1526,9 +1787,347 @@ document.addEventListener('alpine:init', () => {
         screen: 'landing', human: null, chat: [], formingTraits: [], accuracy: 0, onboardingDone: false,
         formingDealbreakers: [], dealbreakers: [],
         twinView: null, matches: [], lanes: [], relayDrafts: {}, relayAnswers: {},
-        curtainOpen: false, notice: null,
+        curtainOpen: false, notice: null, menuOpen: false, deleteOpen: false, formError: '',
       });
       if (this.mode === 'offline') this.loadLanding();
+    },
+
+    // ============================================================ accounts
+
+    /** Pick up an existing session. Only asked when this browser signed in before (no needless 401). */
+    async loadAccount() {
+      let hinted = false;
+      try {
+        hinted = localStorage.getItem(SIGNED_IN_HINT) === '1';
+      } catch {
+        // Storage blocked: stay signed out in the UI; the cookie still works once they sign in.
+      }
+      if (!hinted || FIXTURE_MODE) return;
+      try {
+        this.setUser((await accountRequest('GET', '/api/me')).user);
+      } catch {
+        this.setUser(null);
+      }
+    },
+
+    setUser(user) {
+      this.account.user = user ?? null;
+      try {
+        if (user) localStorage.setItem(SIGNED_IN_HINT, '1');
+        else localStorage.removeItem(SIGNED_IN_HINT);
+      } catch {
+        // Storage blocked: nothing to remember.
+      }
+      ownPhotos.clear();
+      if (user?.persona_id && user.photos?.length) ownPhotos.set(user.persona_id, user.photos[0].url);
+    },
+
+    get signedIn() {
+      return Boolean(this.account.user);
+    },
+
+    get passwordHint() {
+      return passwordStrength(this.authForm.password);
+    },
+
+    get birthdateMax() {
+      const limit = new Date();
+      limit.setFullYear(limit.getFullYear() - 18);
+      return limit.toISOString().slice(0, 10);
+    },
+
+    openAuth(screen) {
+      this.formError = '';
+      this.menuOpen = false;
+      this.screen = screen;
+    },
+
+    /** Run a form request: spinner flag on, the server's own error text next to the form on failure. */
+    async submitForm(task) {
+      this.formError = '';
+      this.formBusy = true;
+      try {
+        await task();
+      } catch (error) {
+        this.formError = error.message;
+      } finally {
+        this.formBusy = false;
+      }
+    },
+
+    submitSignup() {
+      const f = this.authForm;
+      if (!f.acceptTerms || !f.acceptPhotoCheck) {
+        this.formError = 'Please tick both boxes to continue.';
+        return;
+      }
+      return this.submitForm(async () => {
+        const { user } = await accountRequest('POST', '/api/auth/signup', {
+          name: f.name.trim(), email: f.email.trim(), password: f.password, birthdate: f.birthdate,
+          accept_terms: f.acceptTerms, accept_photo_check: f.acceptPhotoCheck,
+        });
+        this.setUser(user);
+        Object.assign(this.authForm, { password: '', acceptTerms: false, acceptPhotoCheck: false });
+        this.openProfile();
+      });
+    },
+
+    submitLogin() {
+      return this.submitForm(async () => {
+        const { user } = await accountRequest('POST', '/api/auth/login', {
+          email: this.loginForm.email.trim(), password: this.loginForm.password,
+        });
+        this.loginForm.password = '';
+        this.setUser(user);
+        this.screen = 'account';
+      });
+    },
+
+    async signOut() {
+      this.menuOpen = false;
+      try {
+        await accountRequest('POST', '/api/auth/logout');
+      } catch (error) {
+        this.showError(`Couldn't sign out: ${error.message}`);
+        return;
+      }
+      this.setUser(null);
+      this.profileForm = emptyProfileForm();
+      this.companionFor = null;
+      this.restart();
+      this.showToast('You are signed out.');
+    },
+
+    askDeleteAccount() {
+      this.menuOpen = false;
+      this.formError = '';
+      this.deleteOpen = true;
+    },
+
+    confirmDeleteAccount() {
+      return this.submitForm(async () => {
+        await accountRequest('DELETE', '/api/me');
+        this.setUser(null);
+        this.profileForm = emptyProfileForm();
+        this.companionFor = null;
+        this.deleteOpen = false;
+        this.restart();
+        this.showToast('Your account and everything we held about you has been deleted.');
+      });
+    },
+
+    showToast(text) {
+      this.toastText = text;
+      clearTimeout(runtime.toast);
+      runtime.toast = setTimeout(() => { this.toastText = ''; }, 7000);
+    },
+
+    // ---- profile
+
+    async openProfile() {
+      this.formError = '';
+      this.menuOpen = false;
+      this.screen = 'profile';
+      const user = this.account.user;
+      if (!user?.profile_complete || this.profileForm.headline) return;
+      if (user.profile) {               // GET /api/me returns the saved profile: prefill everything
+        const saved = user.profile;
+        Object.assign(this.profileForm, {
+          ...saved, interested_in: [...saved.interested_in], self_traits: [...saved.self_traits],
+          values: [...saved.values], interests: [...saved.interests],
+          facts: { ...this.profileForm.facts, ...saved.facts }, dealbreakers: [...saved.dealbreakers],
+          city: saved.city ?? '', job: saved.job ?? '',
+        });
+        return;
+      }
+      // Older server without `profile`: fetch the paper profile so editing doesn't start blank.
+      try {
+        const view = await runtime.api.getJson(`/api/twin/${encodeURIComponent(user.persona_id)}`);
+        const { paper } = view;
+        Object.assign(this.profileForm, {
+          headline: paper.headline, self_traits: [...paper.self_traits], values: [...paper.values],
+          interests: [...paper.interests],
+          dealbreakers: FACT_QUESTIONS.filter(q => (view.dealbreakers ?? []).includes(q.label)).map(q => q.key),
+        });
+      } catch {
+        // Not fatal: they can fill the form in again.
+      }
+    },
+
+    toggleInterested(gender) {
+      const list = this.profileForm.interested_in;
+      const at = list.indexOf(gender);
+      if (at >= 0) list.splice(at, 1);
+      else list.push(gender);
+    },
+
+    setFact(key, value) {
+      this.formError = '';
+      this.profileForm.facts[key] = value;
+    },
+
+    toggleDealbreaker(key) {
+      const list = this.profileForm.dealbreakers;
+      const at = list.indexOf(key);
+      if (at >= 0) list.splice(at, 1);
+      else list.push(key);
+    },
+
+    addChip(field) {
+      const text = this.chipDrafts[field].replace(/,/g, ' ').trim().slice(0, MAX_CHIP_CHARS);
+      this.chipDrafts[field] = '';
+      const list = this.profileForm[field];
+      if (!text || list.length >= MAX_CHIPS || list.some(item => item.toLowerCase() === text.toLowerCase())) return;
+      list.push(text);
+    },
+
+    removeChip(field, index) {
+      this.profileForm[field].splice(index, 1);
+    },
+
+    saveProfile() {
+      const f = this.profileForm;
+      for (const field of ['self_traits', 'values', 'interests']) this.addChip(field);   // a half-typed chip counts
+      const missing = [];
+      if (!f.gender) missing.push('your gender');
+      if (!f.interested_in.length) missing.push('who you are interested in');
+      if (!f.city.trim() || !f.job.trim()) missing.push('your city and job');
+      if (!f.headline.trim()) missing.push('a headline');
+      if (FACT_QUESTIONS.some(q => f.facts[q.key] === null)) missing.push('yes or no for all four questions');
+      if (missing.length) {
+        this.formError = `Please add ${missing.join(', ')}.`;
+        return;
+      }
+      return this.submitForm(async () => {
+        const { user } = await accountRequest('PUT', '/api/me/profile', {
+          gender: f.gender, interested_in: [...f.interested_in], city: f.city.trim(), job: f.job.trim(),
+          headline: f.headline.trim(), self_traits: [...f.self_traits], values: [...f.values],
+          interests: [...f.interests], facts: { ...f.facts }, dealbreakers: [...f.dealbreakers],
+        });
+        this.setUser(user);
+        this.screen = user.photos.length ? 'account' : 'photos';
+      });
+    },
+
+    // ---- photos + selfie check
+
+    openPhotos() {
+      this.formError = '';
+      this.selfieNote = '';
+      this.menuOpen = false;
+      this.screen = 'photos';
+    },
+
+    uploadPhoto(event) {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      if (this.account.user.photos.length >= MAX_PHOTOS) {
+        this.formError = `You can have up to ${MAX_PHOTOS} photos. Remove one first.`;
+        return;
+      }
+      return this.submitForm(async () => {
+        const form = new FormData();
+        form.append('file', file);
+        const photo = await accountRequest('POST', '/api/me/photos', form);
+        this.account.user.photos.push(photo);
+        this.setUser(this.account.user);
+      });
+    },
+
+    removePhoto(photo) {
+      return this.submitForm(async () => {
+        await accountRequest('DELETE', `/api/me/photos/${encodeURIComponent(photo.id)}`);
+        this.account.user.photos = this.account.user.photos.filter(p => p.id !== photo.id);
+        this.setUser(this.account.user);
+      });
+    },
+
+    /** The selfie goes to the demo check; the page repeats the server's note word for word. */
+    verifySelfie(event) {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      return this.submitForm(async () => {
+        const form = new FormData();
+        form.append('file', file);
+        const result = await accountRequest('POST', '/api/me/verify', form);
+        this.selfieNote = result.note ?? '';
+        this.account.user.verification = result.verification;
+      });
+    },
+
+    get isVerified() {
+      return this.account.user?.verification === 'demo_verified';
+    },
+
+    // ---- build your twin
+
+    /** Replay mode can't talk to an LLM, so a new account stops at a clear card instead. */
+    openBuild() {
+      this.menuOpen = false;
+      this.formError = '';
+      if (!this.account.user?.profile_complete) {
+        this.openProfile();
+        return;
+      }
+      if (this.mode !== 'live') {
+        this.screen = 'build';
+        return;
+      }
+      const user = this.account.user;
+      this.human = { id: user.persona_id, name: user.name, age: user.age, job: this.profileForm.job, city: this.profileForm.city, paper: null };
+      if (this.companionFor !== user.persona_id) {
+        Object.assign(this, {
+          chat: [{ role: 'companion', text: COMPANION_OPENING }], formingTraits: [], formingDealbreakers: [],
+          dealbreakers: [], accuracy: 0, companionReady: false, companionDraft: '', companionError: '',
+          companionFor: user.persona_id,
+        });
+      }
+      this.screen = 'companion';
+    },
+
+    async sendCompanion() {
+      const text = this.companionDraft.trim();
+      if (!text || this.companionSending) return;
+      this.chat.push({ role: 'human', text });
+      this.companionDraft = '';
+      this.companionError = '';
+      this.companionSending = true;
+      this.companionTyping = true;
+      this.scrollToBottom('[data-scroll="chat"]');
+      try {
+        const reply = await accountRequest('POST', `/api/companion/${encodeURIComponent(this.human.id)}/chat`, { text });
+        this.chat.push({ role: 'companion', text: reply.reply });
+        for (const trait of reply.new_traits ?? []) {
+          if (!this.formingTraits.some(t => t.name === trait.name)) this.formingTraits.push(trait);
+        }
+        for (const label of reply.new_dealbreakers ?? []) {
+          if (!this.formingDealbreakers.includes(label)) this.formingDealbreakers.push(label);
+          this.rememberDealbreaker(label);
+        }
+        this.accuracy = normalizeAccuracy(reply.accuracy);
+        this.companionReady = Boolean(reply.ready);
+      } catch (error) {
+        this.companionError = error.message;
+        this.companionDraft = text;       // hand the message back so nothing is lost
+        this.chat.pop();
+      } finally {
+        this.companionSending = false;
+        this.companionTyping = false;
+        this.scrollToBottom('[data-scroll="chat"]');
+      }
+    },
+
+    get humanMessageCount() {
+      return this.chat.filter(line => line.role === 'human').length;
+    },
+
+    buildMyTwin() {
+      return this.submitForm(async () => {
+        await accountRequest('POST', `/api/twin/${encodeURIComponent(this.human.id)}/build`);
+        await this.goToTwin();
+      });
     },
 
     // ============================================================ utilities

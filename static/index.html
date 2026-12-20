@@ -33,6 +33,20 @@
     };
   </script>
   <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Form pieces for the account screens (kept here so styles.css stays the demo's). */
+    .field { width: 100%; border-radius: 1rem; border: 1px solid #f5d0de; background: #fff; padding: 0.6rem 0.9rem; color: #1c1917; }
+    .field:focus { outline: none; border-color: #f472b6; box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.3); }
+    .field:disabled { background: #fafaf9; color: #a8a29e; }
+    .field-label { display: block; font-size: 0.8rem; font-weight: 500; color: #57534e; margin-bottom: 0.3rem; }
+    .seg { padding: 0.35rem 0.9rem; border-radius: 9999px; border: 1px solid #f5d0de; background: #fff; font-size: 0.875rem; color: #44403c; transition: background 0.15s; text-align: left; }
+    .seg:hover { background: #fff0f4; }
+    .seg-on { background: #ec4899; border-color: #ec4899; color: #fff; }
+    .seg-on:hover { background: #db2777; }
+    .seg-dark { background: #292524; border-color: #292524; color: #fff; }
+    .seg-dark:hover { background: #44403c; }
+    @media (max-width: 1023px) { .curtain-feed { max-height: 55vh; } }
+  </style>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- app.js registers the Alpine component on `alpine:init`, so it must load before Alpine starts. -->
@@ -43,7 +57,7 @@
 <body x-data="sparkMirror" x-cloak class="app-bg text-stone-800 font-sans antialiased min-h-screen">
 
   <!-- ================================================================ header -->
-  <header class="sticky top-0 z-30 h-16 px-6 flex items-center justify-between border-b border-pink-100 bg-white/90 backdrop-blur">
+  <header class="sticky top-0 z-30 min-h-16 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-pink-100 bg-white/90 backdrop-blur">
     <button class="flex items-center gap-2.5" @click="restart()" title="Back to start">
       <!-- logo mark: a hand mirror with a spark, same drawing as the favicon -->
       <svg class="w-8 h-8" viewBox="0 0 64 64" aria-hidden="true">
@@ -52,11 +66,11 @@
         <rect x="28" y="54" width="8" height="8" rx="2" fill="#e11d48"/>
         <path d="M32 14 L35.5 26.5 L48 30 L35.5 33.5 L32 46 L28.5 33.5 L16 30 L28.5 26.5 Z" fill="#fff"/>
       </svg>
-      <span class="font-display text-2xl font-bold tracking-tight text-stone-900">Spark<span class="text-pink-500"> Mirror</span></span>
+      <span class="font-display text-xl sm:text-2xl font-bold tracking-tight text-stone-900">Spark<span class="text-pink-500"> Mirror</span></span>
       <span class="hidden lg:inline text-sm text-stone-400 ml-1">· your twin dates for you</span>
     </button>
 
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
       <!-- playback speed: the server replays fast, the UI paces -->
       <div x-show="speedControlVisible" class="flex rounded-full bg-white border border-pink-100 p-0.5 text-sm shadow-sm" role="group" aria-label="Playback speed">
         <template x-for="option in ['1x', '2x', 'skip']" :key="option">
@@ -74,7 +88,27 @@
         <span x-text="curtainOpen ? '▼ Lower the curtain' : '▲ Lift the curtain'"></span>
       </button>
 
-      <span class="chip font-medium" :class="'badge-' + modeBadge.tone" x-text="modeBadge.text"></span>
+      <span class="chip font-medium text-xs sm:text-sm" :class="'badge-' + modeBadge.tone" x-text="modeBadge.text"></span>
+
+      <!-- account: sign in, or the menu -->
+      <button x-show="!signedIn && mode !== 'offline' && mode !== 'checking' && !fixtureMode && screen !== 'signin'" @click="openAuth('signin')"
+              class="px-3 py-1.5 rounded-full border border-pink-200 bg-white text-sm font-medium text-pink-700 hover:bg-pink-50">Sign in</button>
+      <div x-show="signedIn" class="relative" @click.outside="menuOpen = false" @keydown.escape.window="menuOpen = false; deleteOpen = false">
+        <button @click="menuOpen = !menuOpen" class="flex items-center gap-2 rounded-full bg-white border border-pink-100 shadow-sm pl-1 pr-2 sm:pr-3 py-1 text-sm"
+                aria-haspopup="menu" :aria-expanded="menuOpen" aria-label="Account menu">
+          <span class="w-7 h-7 rounded-full bg-gradient-to-br from-pink-400 to-rose-500 text-white font-semibold flex items-center justify-center" x-text="(account.user?.name ?? '?').charAt(0).toUpperCase()"></span>
+          <span class="hidden sm:inline max-w-[8rem] truncate" x-text="account.user?.name"></span>
+          <span class="text-stone-400" aria-hidden="true">▾</span>
+        </button>
+        <div x-show="menuOpen" x-transition class="absolute right-0 mt-2 w-60 card py-2 z-50" role="menu">
+          <button role="menuitem" class="w-full text-left px-4 py-2 text-sm hover:bg-pink-50" @click="menuOpen = false; screen = 'account'">Your account</button>
+          <button role="menuitem" class="w-full text-left px-4 py-2 text-sm hover:bg-pink-50" @click="openProfile()">Profile</button>
+          <button role="menuitem" class="w-full text-left px-4 py-2 text-sm hover:bg-pink-50" @click="openPhotos()">Photos and selfie check</button>
+          <hr class="my-1 border-pink-100">
+          <button role="menuitem" class="w-full text-left px-4 py-2 text-sm hover:bg-pink-50" @click="signOut()">Sign out</button>
+          <button role="menuitem" class="w-full text-left px-4 py-2 text-sm text-rose-700 hover:bg-rose-50" @click="askDeleteAccount()">Delete account…</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -91,10 +125,10 @@
     </div>
   </div>
 
-  <main :class="splitView ? 'grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)]' : ''">
+  <main :class="splitView ? 'lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]' : ''">
 
     <!-- ============================================================ PRODUCT VIEW -->
-    <section :class="splitView ? 'h-[calc(100vh-4rem)] overflow-y-auto px-6 py-8' : 'px-6 py-10'">
+    <section :class="splitView ? 'lg:h-[calc(100vh-4rem)] lg:overflow-y-auto px-4 sm:px-6 py-6 lg:py-8' : 'px-4 sm:px-6 py-6 sm:py-10'">
       <div :class="splitView ? '' : 'max-w-5xl mx-auto'">
 
         <!-- ------------------------------------------------------ landing -->
@@ -102,7 +136,7 @@
           <div>
             <div class="text-center mb-8">
               <span class="chip bg-white border border-pink-100 text-pink-600 font-medium shadow-sm">✨ First dates, handled by your AI twin</span>
-              <h1 class="mt-5 font-display text-5xl md:text-6xl font-extrabold tracking-tight text-stone-900">
+              <h1 class="mt-5 font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-stone-900">
                 Your twin dates <span class="text-gradient">for you.</span>
               </h1>
               <p class="mt-5 text-lg text-stone-600 max-w-2xl mx-auto leading-relaxed">
@@ -146,15 +180,26 @@
                 </button>
               </template>
 
-              <!-- Chatting as yourself is a later phase; the card shows that the path exists. -->
-              <div x-show="demoHumans.length > 0" class="profile-card border-dashed !bg-white/50 opacity-80 cursor-not-allowed">
-                <div class="aspect-[6/7] rounded-[1.6rem] m-2 mb-0 bg-gradient-to-br from-blush-100 to-blush-200 flex flex-col items-center justify-center text-center px-6">
+              <!-- Be yourself: a real account, then your own twin (live mode builds it). -->
+              <div x-show="demoHumans.length > 0" class="profile-card">
+                <div class="aspect-[16/9] md:aspect-[6/7] rounded-[1.6rem] m-2 mb-0 bg-gradient-to-br from-blush-100 to-blush-200 flex flex-col items-center justify-center text-center px-6">
                   <span class="text-5xl">🪞</span>
-                  <p class="mt-4 font-display text-3xl font-bold text-stone-800">Be yourself</p>
-                  <p class="mt-2 text-sm text-stone-600">Chat with your own companion and send your own twin out.</p>
+                  <p class="mt-3 font-display text-3xl font-bold text-stone-800">Be yourself</p>
+                  <p class="mt-2 text-sm text-stone-600"
+                     x-text="signedIn ? `Welcome back, ${account.user.name}.` : 'Make an account, add your photos and send your own twin out.'"></p>
                 </div>
-                <p class="p-5 text-sm font-medium text-stone-500 text-center"
-                   x-text="mode === 'live' ? 'Coming soon' : 'Needs live mode (an API key)'"></p>
+                <div class="p-5 space-y-2.5">
+                  <template x-if="!signedIn">
+                    <div class="space-y-2.5">
+                      <button class="btn-primary w-full justify-center" @click="openAuth('signup')">Create your account</button>
+                      <button class="w-full px-5 py-2.5 rounded-full border border-pink-200 bg-white font-medium text-pink-700 hover:bg-pink-50" @click="openAuth('signin')">Sign in</button>
+                    </div>
+                  </template>
+                  <template x-if="signedIn">
+                    <button class="btn-primary w-full justify-center" @click="openAuth('account')">Continue →</button>
+                  </template>
+                  <p class="text-xs text-center text-stone-500" x-text="mode === 'live' ? 'Your twin is built from a chat with your companion.' : 'Your own twin needs live mode (an API key). The demos work without one.'"></p>
+                </div>
               </div>
             </div>
           </div>
@@ -164,7 +209,7 @@
         <template x-if="screen === 'onboarding'">
           <div>
             <div class="flex items-center gap-4">
-              <img :src="avatarUrl(human.id, 'face')" alt="" class="w-14 h-14 rounded-2xl shadow-sm ring-2 ring-white">
+              <img :src="avatarUrl(human.id, 'face')" alt="" class="w-14 h-14 rounded-2xl shadow-sm ring-2 ring-white object-cover">
               <div>
                 <h1 class="font-display text-3xl font-bold" x-text="`${human.name}, meet your companion`"></h1>
                 <p class="text-stone-500">No forms, no sliders. Just a chat. The companion learns from <em>how</em> you answer.</p>
@@ -196,7 +241,7 @@
                     <p class="px-4 py-3 rounded-3xl bg-white border border-pink-100 typing"><span></span><span></span><span></span></p>
                   </div>
                 </div>
-                <div class="px-5 py-3 border-t border-pink-50 flex items-center justify-between gap-3">
+                <div class="px-5 py-3 border-t border-pink-50 flex flex-wrap items-center justify-between gap-3">
                   <p class="text-xs text-stone-400">I may ask things that shape how your twin acts on dates.</p>
                   <button x-show="!onboardingDone" @click="skipOnboarding()" class="text-sm text-stone-500 hover:text-pink-600 whitespace-nowrap">Skip to my twin →</button>
                   <button x-show="onboardingDone" @click="goToTwin()" :disabled="busy" class="btn-primary whitespace-nowrap">
@@ -209,7 +254,7 @@
               <aside class="card p-5 self-start">
                 <div class="flex items-center gap-3">
                   <div class="relative">
-                    <img :src="avatarUrl(human.id, 'face')" alt="" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm" :style="`filter: saturate(${0.3 + accuracy / 140})`">
+                    <img :src="avatarUrl(human.id, 'face')" alt="" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm object-cover" :style="`filter: saturate(${0.3 + accuracy / 140})`">
                     <span class="absolute -bottom-1 -right-1 text-sm">✨</span>
                   </div>
                   <div>
@@ -245,14 +290,348 @@
           </div>
         </template>
 
+        <!-- ------------------------------------------------------ sign up -->
+        <template x-if="screen === 'signup'">
+          <div class="max-w-lg mx-auto">
+            <h1 class="font-display text-3xl sm:text-4xl font-bold">Create your account</h1>
+            <p class="mt-1 text-stone-500">It takes a minute. Your photo is shown to a match only after both twins say yes.</p>
+            <form class="card p-5 sm:p-6 mt-6 space-y-4" @submit.prevent="submitSignup()">
+              <div>
+                <label class="field-label" for="su-name">First name</label>
+                <input id="su-name" class="field" type="text" required maxlength="40" autocomplete="given-name" x-model="authForm.name">
+              </div>
+              <div>
+                <label class="field-label" for="su-email">Email</label>
+                <input id="su-email" class="field" type="email" required maxlength="254" autocomplete="email" x-model="authForm.email">
+              </div>
+              <div>
+                <label class="field-label" for="su-password">Password</label>
+                <input id="su-password" class="field" type="password" required minlength="10" maxlength="128" autocomplete="new-password" x-model="authForm.password" aria-describedby="su-password-hint">
+                <div class="mt-2 grid grid-cols-3 gap-1.5" aria-hidden="true">
+                  <template x-for="n in 3" :key="n">
+                    <span class="h-1.5 rounded-full" :class="passwordHint.level >= n ? (passwordHint.level === 1 ? 'bg-rose-400' : passwordHint.level === 2 ? 'bg-amber-400' : 'bg-emerald-500') : 'bg-pink-100'"></span>
+                  </template>
+                </div>
+                <p id="su-password-hint" class="mt-1 text-xs text-stone-500" x-text="passwordHint.text"></p>
+              </div>
+              <div>
+                <label class="field-label" for="su-birth">Birthdate</label>
+                <input id="su-birth" class="field" type="date" required :max="birthdateMax" autocomplete="bday" x-model="authForm.birthdate">
+                <p class="mt-1 text-xs text-stone-500">Spark Mirror is for adults, 18 and over. We keep your birthdate, not your age.</p>
+              </div>
+              <label class="flex items-start gap-3 text-sm text-stone-700">
+                <input type="checkbox" class="mt-1 h-4 w-4 accent-pink-500 shrink-0" x-model="authForm.acceptTerms">
+                <span>I accept the terms of use, and I'm 18 or older.</span>
+              </label>
+              <label class="flex items-start gap-3 text-sm text-stone-700">
+                <input type="checkbox" class="mt-1 h-4 w-4 accent-pink-500 shrink-0" x-model="authForm.acceptPhotoCheck">
+                <span>I understand the companion may ask questions that shape my twin's dates, and my photo is shown to a match only after both twins say yes.</span>
+              </label>
+              <p x-show="formError" role="alert" class="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
+              <button type="submit" :disabled="formBusy" class="btn-primary btn-lg w-full justify-center" x-text="formBusy ? 'Creating…' : 'Create my account'"></button>
+              <p class="text-sm text-center text-stone-500">Already have an account? <button type="button" class="font-medium text-pink-600 hover:underline" @click="openAuth('signin')">Sign in</button></p>
+            </form>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ sign in -->
+        <template x-if="screen === 'signin'">
+          <div class="max-w-md mx-auto">
+            <h1 class="font-display text-3xl sm:text-4xl font-bold">Welcome back</h1>
+            <p class="mt-1 text-stone-500">Sign in to carry on where you left off.</p>
+            <form class="card p-5 sm:p-6 mt-6 space-y-4" @submit.prevent="submitLogin()">
+              <div>
+                <label class="field-label" for="si-email">Email</label>
+                <input id="si-email" class="field" type="email" required maxlength="254" autocomplete="email" x-model="loginForm.email">
+              </div>
+              <div>
+                <label class="field-label" for="si-password">Password</label>
+                <input id="si-password" class="field" type="password" required maxlength="128" autocomplete="current-password" x-model="loginForm.password">
+              </div>
+              <p x-show="formError" role="alert" class="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
+              <button type="submit" :disabled="formBusy" class="btn-primary btn-lg w-full justify-center" x-text="formBusy ? 'Signing in…' : 'Sign in'"></button>
+              <p class="text-sm text-center text-stone-500">New here? <button type="button" class="font-medium text-pink-600 hover:underline" @click="openAuth('signup')">Create your account</button></p>
+            </form>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ account home -->
+        <template x-if="screen === 'account' && signedIn">
+          <div class="max-w-2xl mx-auto">
+            <div class="card p-5 flex items-center gap-4">
+              <span class="w-16 h-16 shrink-0 rounded-2xl bg-gradient-to-br from-pink-400 to-rose-500 text-white font-display text-3xl font-bold flex items-center justify-center overflow-hidden">
+                <img x-show="account.user.photos.length" :src="account.user.photos[0]?.url" alt="Your first photo" class="w-full h-full object-cover">
+                <span x-show="!account.user.photos.length" x-text="account.user.name.charAt(0).toUpperCase()"></span>
+              </span>
+              <div class="min-w-0 flex-1">
+                <h1 class="font-display text-2xl sm:text-3xl font-bold truncate" x-text="`${account.user.name}, ${account.user.age}`"></h1>
+                <p class="text-sm text-stone-500 truncate" x-text="account.user.email"></p>
+              </div>
+              <span x-show="isVerified" class="pill bg-emerald-50 text-emerald-700 whitespace-nowrap">✓ Verified (demo)</span>
+            </div>
+
+            <ol class="mt-6 space-y-3">
+              <li class="card p-4 flex items-center gap-4">
+                <span class="checkpoint-num" x-text="account.user.profile_complete ? '✓' : '1'"></span>
+                <div class="flex-1 min-w-0"><p class="font-medium">Your profile</p><p class="text-sm text-stone-500" x-text="account.user.profile_complete ? 'Saved. Matches are found with it.' : 'Tell us who you are and who you are looking for.'"></p></div>
+                <button class="px-4 py-1.5 rounded-full border border-pink-200 bg-white text-sm hover:bg-pink-50 whitespace-nowrap" @click="openProfile()" x-text="account.user.profile_complete ? 'Edit' : 'Start'"></button>
+              </li>
+              <li class="card p-4 flex items-center gap-4">
+                <span class="checkpoint-num" x-text="account.user.photos.length ? '✓' : '2'"></span>
+                <div class="flex-1 min-w-0"><p class="font-medium">Photos and selfie check</p><p class="text-sm text-stone-500" x-text="`${account.user.photos.length} of ${MAX_PHOTOS} photos${isVerified ? ' · selfie check done (demo)' : ''}`"></p></div>
+                <button class="px-4 py-1.5 rounded-full border border-pink-200 bg-white text-sm hover:bg-pink-50 whitespace-nowrap" @click="openPhotos()">Manage</button>
+              </li>
+              <li class="card p-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
+                <span class="checkpoint-num">3</span>
+                <div class="flex-1 min-w-0"><p class="font-medium">Your twin</p><p class="text-sm text-stone-500">Chat with your companion; it builds the twin that goes on your dates.</p></div>
+                <button class="btn-primary whitespace-nowrap" @click="openBuild()" :disabled="!account.user.profile_complete">Build your twin →</button>
+              </li>
+            </ol>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ profile -->
+        <template x-if="screen === 'profile' && signedIn">
+          <div class="max-w-2xl mx-auto">
+            <h1 class="font-display text-3xl sm:text-4xl font-bold">Your profile</h1>
+            <p class="mt-1 text-stone-500">This is what you <em>say</em> about yourself. Your twin is built separately, from how you actually talk.</p>
+            <form class="card p-5 sm:p-6 mt-6 space-y-6" @submit.prevent="saveProfile()">
+              <fieldset class="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="field-label" for="pf-gender">I am</label>
+                  <select id="pf-gender" class="field" required x-model="profileForm.gender">
+                    <option value="" disabled>Choose…</option>
+                    <template x-for="g in GENDERS" :key="g.value"><option :value="g.value" x-text="g.label"></option></template>
+                  </select>
+                </div>
+                <div>
+                  <span class="field-label">Interested in</span>
+                  <div class="flex flex-wrap gap-2">
+                    <template x-for="g in GENDERS" :key="g.value">
+                      <button type="button" class="seg" :class="profileForm.interested_in.includes(g.value) ? 'seg-on' : ''" :aria-pressed="profileForm.interested_in.includes(g.value)" @click="toggleInterested(g.value)" x-text="g.plural"></button>
+                    </template>
+                  </div>
+                </div>
+                <div>
+                  <label class="field-label" for="pf-city">City</label>
+                  <input id="pf-city" class="field" type="text" required maxlength="60" autocomplete="address-level2" x-model="profileForm.city">
+                </div>
+                <div>
+                  <label class="field-label" for="pf-job">What you do</label>
+                  <input id="pf-job" class="field" type="text" required maxlength="60" x-model="profileForm.job">
+                </div>
+              </fieldset>
+
+              <div>
+                <label class="field-label" for="pf-headline">Headline: one line about you, in your words</label>
+                <input id="pf-headline" class="field" type="text" required maxlength="140" placeholder="Easygoing, always up for an adventure" x-model="profileForm.headline">
+              </div>
+
+              <template x-for="group in PROFILE_CHIP_GROUPS" :key="group.field">
+                <div>
+                  <label class="field-label" :for="'pf-' + group.field" x-text="group.title"></label>
+                  <div class="flex flex-wrap gap-1.5 mb-2" x-show="profileForm[group.field].length">
+                    <template x-for="(chip, i) in profileForm[group.field]" :key="chip">
+                      <span class="pill pill-pink gap-1">
+                        <span x-text="chip"></span>
+                        <button type="button" class="text-pink-700/70 hover:text-pink-900" :aria-label="`Remove ${chip}`" @click="removeChip(group.field, i)">✕</button>
+                      </span>
+                    </template>
+                  </div>
+                  <input :id="'pf-' + group.field" class="field" type="text" :maxlength="MAX_CHIP_CHARS" :placeholder="`${group.hint}, then press Enter`"
+                         :disabled="profileForm[group.field].length >= MAX_CHIPS"
+                         x-model="chipDrafts[group.field]" @keydown.enter.prevent="addChip(group.field)" @keydown.comma.prevent="addChip(group.field)" @blur="addChip(group.field)">
+                  <p class="mt-1 text-xs text-stone-400" x-text="`Up to ${MAX_CHIPS}, ${MAX_CHIP_CHARS} characters each.`"></p>
+                </div>
+              </template>
+
+              <div>
+                <p class="field-label">Four quick facts</p>
+                <p class="text-xs text-stone-500 mb-2">Answered honestly, these are checked privately before any date. Nobody sees your answers.</p>
+                <ul class="space-y-2">
+                  <template x-for="q in FACT_QUESTIONS" :key="q.key">
+                    <li class="flex items-center justify-between gap-3 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-2.5">
+                      <span class="text-sm text-stone-800" x-text="q.ask"></span>
+                      <span class="flex gap-1.5 shrink-0" role="group" :aria-label="q.ask">
+                        <button type="button" class="seg" :class="profileForm.facts[q.key] === true ? 'seg-on' : ''" :aria-pressed="profileForm.facts[q.key] === true" @click="setFact(q.key, true)">Yes</button>
+                        <button type="button" class="seg" :class="profileForm.facts[q.key] === false ? 'seg-on' : ''" :aria-pressed="profileForm.facts[q.key] === false" @click="setFact(q.key, false)">No</button>
+                      </span>
+                    </li>
+                  </template>
+                </ul>
+              </div>
+
+              <div>
+                <p class="field-label">Dealbreakers: I would not date…</p>
+                <p class="text-xs text-stone-500 mb-2">You own these. Your twin never bends them.</p>
+                <div class="flex flex-wrap gap-2">
+                  <template x-for="q in FACT_QUESTIONS" :key="'d-' + q.key">
+                    <button type="button" class="seg" :class="profileForm.dealbreakers.includes(q.key) ? 'seg-dark' : ''" :aria-pressed="profileForm.dealbreakers.includes(q.key)" @click="toggleDealbreaker(q.key)" x-text="(profileForm.dealbreakers.includes(q.key) ? '🔒 ' : '') + q.rejects"></button>
+                  </template>
+                </div>
+              </div>
+
+              <p x-show="formError" role="alert" class="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
+              <div class="flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
+                <button type="button" class="px-5 py-2.5 rounded-full border border-pink-200 bg-white hover:bg-pink-50" @click="screen = 'account'" x-show="account.user.profile_complete">Cancel</button>
+                <button type="submit" :disabled="formBusy" class="btn-primary btn-lg justify-center sm:ml-auto" x-text="formBusy ? 'Saving…' : 'Save and continue'"></button>
+              </div>
+            </form>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ photos + selfie check -->
+        <template x-if="screen === 'photos' && signedIn">
+          <div class="max-w-2xl mx-auto">
+            <h1 class="font-display text-3xl sm:text-4xl font-bold">Photos and selfie check</h1>
+            <p class="mt-1 text-stone-500">A match sees your first photo only after both twins say yes and you both agree. Location data is stripped from every upload.</p>
+
+            <div class="card p-5 sm:p-6 mt-6">
+              <div class="flex items-center justify-between gap-3">
+                <p class="font-display text-xl font-bold" x-text="`Your photos · ${account.user.photos.length} of ${MAX_PHOTOS}`"></p>
+                <label class="btn-primary cursor-pointer whitespace-nowrap focus-within:ring-2 focus-within:ring-pink-300" :class="account.user.photos.length >= MAX_PHOTOS || formBusy ? 'opacity-50 pointer-events-none' : ''">
+                  <span>Add a photo</span>
+                  <input type="file" class="sr-only" id="photo-input" accept="image/jpeg,image/png,image/webp" @change="uploadPhoto($event)">
+                </label>
+              </div>
+              <ul class="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <template x-for="(photo, i) in account.user.photos" :key="photo.id">
+                  <li class="relative aspect-[4/5] rounded-2xl overflow-hidden bg-blush-100 ring-1 ring-pink-100">
+                    <img :src="photo.url" :alt="`Your photo ${i + 1}`" class="w-full h-full object-cover">
+                    <span x-show="i === 0" class="absolute left-2 top-2 pill bg-white/90 text-pink-700 text-xs">Main photo</span>
+                    <button type="button" class="absolute right-2 top-2 w-8 h-8 rounded-full bg-white/90 text-stone-700 hover:bg-white shadow" :aria-label="`Delete photo ${i + 1}`" @click="removePhoto(photo)">🗑</button>
+                  </li>
+                </template>
+              </ul>
+              <p x-show="!account.user.photos.length" class="mt-4 text-sm text-stone-500">No photos yet. JPEG, PNG or WebP, up to 5 MB each.</p>
+            </div>
+
+            <div class="card p-5 sm:p-6 mt-6">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="font-display text-xl font-bold">Selfie check</p>
+                <span x-show="isVerified" class="pill bg-emerald-50 text-emerald-700">✓ Verified (demo)</span>
+              </div>
+              <p class="mt-1 text-sm text-stone-600">Take a selfie so we know a real person is behind the profile. This is a <strong>demo check</strong>: it does not compare faces. Your selfie is never stored.</p>
+              <div class="mt-4">
+                <label class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-pink-200 bg-white hover:bg-pink-50 cursor-pointer font-medium focus-within:ring-2 focus-within:ring-pink-300"
+                       :class="!account.user.photos.length || formBusy ? 'opacity-50 pointer-events-none' : ''">
+                  <span>📷 Take or choose a selfie</span>
+                  <input type="file" class="sr-only" id="selfie-input" accept="image/*" capture="user" @change="verifySelfie($event)">
+                </label>
+                <p x-show="!account.user.photos.length" class="mt-2 text-xs text-stone-500">Add a profile photo first.</p>
+              </div>
+              <p x-show="selfieNote" class="mt-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2 text-sm text-amber-900" x-text="selfieNote"></p>
+            </div>
+
+            <p x-show="formError" role="alert" class="mt-4 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
+            <div class="mt-6 flex justify-end">
+              <button class="btn-primary btn-lg" @click="screen = 'account'">Continue →</button>
+            </div>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ build your twin, replay mode -->
+        <template x-if="screen === 'build'">
+          <div class="max-w-xl mx-auto text-center">
+            <div class="card p-8">
+              <span class="text-5xl">🪞</span>
+              <h1 class="mt-3 font-display text-3xl font-bold">Your account is ready</h1>
+              <p class="mt-3 text-stone-600 leading-relaxed">Building your own twin needs live mode (an API key). Meanwhile, try the demo as Maya or Dev.</p>
+              <div class="mt-6 flex flex-wrap justify-center gap-3">
+                <button class="btn-primary btn-lg" @click="restart()">Try the demo →</button>
+                <button class="px-5 py-3 rounded-full border border-pink-200 bg-white hover:bg-pink-50" @click="screen = 'account'">Back to my account</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ------------------------------------------------------ companion chat for your own twin (live mode) -->
+        <template x-if="screen === 'companion' && human">
+          <div>
+            <div class="flex items-center gap-4">
+              <img :src="avatarUrl(human.id, 'face')" alt="" class="w-14 h-14 rounded-2xl object-cover shadow-sm ring-2 ring-white">
+              <div>
+                <h1 class="font-display text-2xl sm:text-3xl font-bold" x-text="`${human.name}, meet your companion`"></h1>
+                <p class="text-stone-500">No forms, no sliders. Just chat. The companion learns from <em>how</em> you answer.</p>
+              </div>
+            </div>
+
+            <div class="mt-6 grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
+              <div class="card flex flex-col overflow-hidden">
+                <div class="px-5 py-3 border-b border-pink-50 flex items-center gap-2.5">
+                  <span class="companion-dot">✦</span>
+                  <span class="font-medium">Your companion</span>
+                  <span class="text-xs text-stone-400 ml-auto">live</span>
+                </div>
+                <div data-scroll="chat" class="h-[50vh] sm:h-[52vh] overflow-y-auto px-4 sm:px-5 py-4 space-y-3 bg-gradient-to-b from-white to-blush-50/60" aria-live="polite">
+                  <template x-for="(line, i) in chat" :key="i">
+                    <div class="fade-in flex flex-col" :class="line.role === 'human' ? 'items-end' : 'items-start'">
+                      <p class="max-w-[85%] px-4 py-2.5 rounded-3xl leading-relaxed"
+                         :class="line.role === 'human' ? 'bubble-me rounded-br-lg' : 'bg-white border border-pink-100 text-stone-800 rounded-bl-lg shadow-sm'"
+                         x-text="line.text"></p>
+                    </div>
+                  </template>
+                  <div x-show="companionTyping" class="flex">
+                    <p class="px-4 py-3 rounded-3xl bg-white border border-pink-100 typing"><span></span><span></span><span></span></p>
+                  </div>
+                </div>
+                <div class="px-4 sm:px-5 py-3 border-t border-pink-50">
+                  <p x-show="companionError" role="alert" class="mb-2 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="companionError"></p>
+                  <form class="flex gap-2" @submit.prevent="sendCompanion()">
+                    <input type="text" class="field !rounded-full" maxlength="2000" placeholder="Say anything…" aria-label="Your message" x-model="companionDraft" :disabled="companionSending">
+                    <button type="submit" class="btn-primary" :disabled="companionSending || !companionDraft.trim()">Send</button>
+                  </form>
+                  <p class="mt-2 text-xs text-stone-400">I may ask things that shape how your twin acts on dates.</p>
+                </div>
+              </div>
+
+              <aside class="card p-5 self-start">
+                <div class="flex items-center gap-3">
+                  <img :src="avatarUrl(human.id, 'face')" alt="" class="w-12 h-12 rounded-full object-cover ring-2 ring-white shadow-sm">
+                  <div>
+                    <p class="text-xs uppercase tracking-wider text-pink-400">Your twin is forming</p>
+                    <p class="font-medium" x-text="accuracyLabel"></p>
+                  </div>
+                  <span class="ml-auto font-display text-2xl font-bold text-pink-600" x-text="accuracy + '%'"></span>
+                </div>
+                <div class="mt-3 h-2.5 rounded-full bg-pink-50 overflow-hidden" role="progressbar" :aria-valuenow="accuracy" aria-valuemin="0" aria-valuemax="100" aria-label="Twin accuracy">
+                  <div class="h-full rounded-full bg-gradient-to-r from-pink-400 to-rose-500 transition-all duration-700" :style="`width: ${accuracy}%`"></div>
+                </div>
+                <div class="mt-5 space-y-3">
+                  <p x-show="formingTraits.length === 0" class="text-sm text-stone-400">Traits appear here as the companion spots them.</p>
+                  <template x-for="trait in formingTraits" :key="trait.name">
+                    <div class="pop-in rounded-2xl bg-blush-50 border border-pink-100 px-3 py-2">
+                      <p class="font-medium text-pink-900" x-text="trait.name"></p>
+                      <p class="text-sm font-serif italic text-stone-600" x-text="`“${trait.evidence}”`"></p>
+                    </div>
+                  </template>
+                </div>
+                <div x-show="formingDealbreakers.length" class="mt-5">
+                  <p class="text-xs uppercase tracking-wider text-stone-400">Hard limits · yours</p>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    <template x-for="label in formingDealbreakers" :key="label">
+                      <span class="pill pop-in bg-stone-800 text-white" x-text="'🔒 ' + label"></span>
+                    </template>
+                  </div>
+                </div>
+                <div class="mt-6">
+                  <button class="btn-primary w-full justify-center" x-show="companionReady" @click="buildMyTwin()" :disabled="formBusy" x-text="formBusy ? 'Building…' : 'Build my twin →'"></button>
+                  <button class="w-full text-sm text-stone-500 hover:text-pink-600 underline underline-offset-2" x-show="!companionReady && humanMessageCount >= 2" @click="buildMyTwin()" :disabled="formBusy">Build with what I've shared so far</button>
+                  <p x-show="formError" role="alert" class="mt-2 text-sm text-rose-700" x-text="formError"></p>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </template>
+
         <!-- ------------------------------------------------------ twin card: paper vs twin -->
         <template x-if="screen === 'twin' && twinView">
           <div>
             <!-- profile header, like the top of your own profile in a dating app -->
-            <div class="card p-5 flex items-center gap-5">
-              <img :src="avatarUrl(human.id)" alt="" class="w-24 h-24 rounded-3xl shadow ring-4 ring-white">
+            <div class="card p-4 sm:p-5 flex items-center gap-4 sm:gap-5">
+              <img :src="avatarUrl(human.id)" alt="" class="w-16 h-16 sm:w-24 sm:h-24 shrink-0 rounded-3xl shadow ring-4 ring-white object-cover">
               <div class="flex-1 min-w-0">
-                <h1 class="font-display text-3xl font-bold" x-text="`How your twin sees you, ${human.name}`"></h1>
+                <h1 class="font-display text-2xl sm:text-3xl font-bold" x-text="`How your twin sees you, ${human.name}`"></h1>
                 <p class="text-stone-500" x-text="profileLine(human)"></p>
                 <p class="text-stone-600 mt-1 text-sm">Matches are found with your <strong>profile</strong>. Your <strong>twin</strong> is the one who goes on the dates.</p>
               </div>
@@ -357,12 +736,12 @@
             <ol class="mt-6 space-y-4">
               <template x-for="(match, i) in rankedMatches" :key="match.persona_id">
                 <li class="card p-4" :class="match.status === 'blocked_handshake' ? 'opacity-60' : ''">
-                  <div class="flex items-center gap-4">
+                  <div class="flex items-center gap-3 sm:gap-4">
                     <div class="relative shrink-0">
                       <!-- no portrait before a mutual yes: the opaque id always draws the mystery avatar -->
                       <img :src="avatarUrl(match.revealedId ?? match.persona_id)"
                            :alt="match.revealedId ? `Illustrated portrait of ${match.name}` : 'Hidden until you both say yes'"
-                           class="w-20 h-20 rounded-2xl object-cover shadow-sm" :class="match.status === 'blocked_handshake' ? 'grayscale' : ''">
+                           class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-sm" :class="match.status === 'blocked_handshake' ? 'grayscale' : ''">
                       <span class="absolute -top-2 -left-2 w-6 h-6 rounded-full bg-white shadow text-xs font-semibold text-stone-500 flex items-center justify-center" x-text="i + 1"></span>
                     </div>
                     <div class="flex-1 min-w-0">
@@ -381,13 +760,13 @@
                       </div>
                     </div>
                     <div class="text-right">
-                      <p class="font-display text-4xl font-bold text-stone-900" x-text="roundScore(match.paper_score) + '%'"></p>
+                      <p class="font-display text-3xl sm:text-4xl font-bold text-stone-900" x-text="roundScore(match.paper_score) + '%'"></p>
                       <p class="text-xs text-stone-400">on paper</p>
                     </div>
                   </div>
 
                   <!-- twin_reasons explain the Twin's pick (and low twin scores) -->
-                  <div x-show="match.status === 'eligible' && match.twin_reasons?.length" class="mt-4 ml-24 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-3">
+                  <div x-show="match.status === 'eligible' && match.twin_reasons?.length" class="mt-4 sm:ml-24 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-3">
                     <p class="text-sm font-medium text-stone-700">
                       <span x-text="reasonHeading(match)"></span>
                       <span class="text-stone-400 font-normal" x-text="` · twin fit ${roundScore(match.twin_score)}%`"></span>
@@ -417,9 +796,9 @@
               </ul>
             </div>
 
-            <div class="mt-8 card p-5 flex items-center justify-between gap-4 !bg-gradient-to-r !from-white !to-blush-100">
+            <div class="mt-8 card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 !bg-gradient-to-r !from-white !to-blush-100">
               <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. Your companion checks in with you along the way; you read a date only if you both say yes.</p>
-              <button @click="sendOnDates()" :disabled="busy || !datesPossible" class="btn-primary btn-lg shrink-0">
+              <button @click="sendOnDates()" :disabled="busy || !datesPossible" class="btn-primary btn-lg shrink-0 justify-center">
                 <span x-text="busy ? 'Arranging…' : sendButtonLabel"></span>
               </button>
             </div>
@@ -429,7 +808,7 @@
         <!-- ------------------------------------------------------ dates (product side) -->
         <template x-if="screen === 'dates'">
           <div>
-            <h1 class="font-display text-3xl font-bold" x-text="datesHeadline"></h1>
+            <h1 class="font-display text-2xl sm:text-3xl font-bold" x-text="datesHeadline"></h1>
             <p class="text-stone-500 mt-1">You don't see the conversations, and nobody sees your name. If you both say yes, you'll get to read it.</p>
 
             <!-- checkpoints: the companion checks in while a date is paused (4 per date) -->
@@ -448,7 +827,7 @@
 
                 <!-- the final checkpoint is about one person: say which date, by alias only -->
                 <div x-show="isFinalCheckpoint(lane)" class="mt-4 flex items-center gap-3">
-                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="Hidden until you both say yes" class="w-14 h-14 rounded-2xl ring-2 ring-white shadow-sm">
+                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="Hidden until you both say yes" class="w-14 h-14 rounded-2xl ring-2 ring-white shadow-sm object-cover">
                   <div>
                     <p class="text-sm text-stone-500">About your date with</p>
                     <p class="font-display text-xl font-bold leading-tight" x-text="lane.partner.name"></p>
@@ -479,15 +858,15 @@
             </template>
 
             <!-- one card per date -->
-            <div class="mt-6 grid gap-5" :class="splitView || lanes.length === 1 ? 'grid-cols-1' : 'md:grid-cols-2'">
+            <div class="mt-6 grid gap-5" :class="lanes.length === 1 ? 'grid-cols-1' : (splitView ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-1' : 'md:grid-cols-2')">
               <template x-for="lane in lanes" :key="lane.id">
                 <div class="card p-5">
                   <!-- who's on this date: your twin + the partner (a mystery avatar until a reveal) -->
                   <div class="flex items-center gap-3">
                     <div class="flex -space-x-3 shrink-0">
-                      <img :src="avatarUrl(human.id, 'face')" :alt="`${human.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm">
+                      <img :src="avatarUrl(human.id, 'face')" :alt="`${human.name}'s twin`" class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm object-cover">
                       <img :src="avatarUrl(lane.partner.id, 'face')" :alt="lane.partner.revealed ? `${lane.partner.name}'s twin` : 'Hidden until you both say yes'"
-                           class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm" :class="lane.partner.revealed ? 'reveal-in' : ''">
+                           class="w-12 h-12 rounded-full ring-2 ring-white shadow-sm object-cover" :class="lane.partner.revealed ? 'reveal-in' : ''">
                     </div>
                     <div class="flex-1 min-w-0">
                       <p class="font-display text-xl font-bold leading-tight" x-text="`You × ${nameAge(lane.partner)}`"></p>
@@ -521,6 +900,50 @@
                     </div>
                   </div>
 
+                  <!-- photo gate: both twins said yes; now the humans look at each other (no names) -->
+                  <template x-if="lane.gate && !lane.gateAnswer">
+                    <div class="mt-4 rounded-3xl border border-pink-200 bg-gradient-to-br from-white to-blush-100 p-4 fade-in" data-photo-gate>
+                      <div class="flex items-center gap-2">
+                        <span class="companion-dot">✦</span>
+                        <p class="text-xs uppercase tracking-wider text-pink-500">Photo check · both twins said yes</p>
+                        <span x-show="!lane.gate.sent" class="ml-auto font-mono text-sm" :class="secondsLeft(lane) <= 10 ? 'text-rose-600' : 'text-pink-600'" x-text="`${secondsLeft(lane)}s`"></span>
+                      </div>
+                      <div class="mt-3 flex flex-col sm:flex-row gap-4">
+                        <div class="w-40 sm:w-40 mx-auto sm:mx-0 shrink-0">
+                          <img :src="lane.gate.photo ?? avatarUrl(lane.partner.id)" alt="Photo of your match. Their name stays hidden until you both say yes."
+                               class="w-full aspect-[4/5] rounded-2xl object-cover shadow ring-2 ring-white" :class="lane.gate.photo ? 'reveal-in' : ''">
+                        </div>
+                        <div class="min-w-0">
+                          <p class="font-display text-xl font-bold leading-tight" x-text="lane.partner.name"></p>
+                          <p class="text-xs text-stone-500" x-text="`${roundScore(lane.gate.chemistry)}% chemistry · ${roundScore(lane.gate.paper_score)}% on paper`"></p>
+                          <p class="mt-2 text-sm text-stone-700" x-text="softenMasks(lane.gate.summary)"></p>
+                          <p x-show="lane.gate.your_twin_reason" class="mt-2 text-sm text-stone-700">
+                            <span class="font-medium">Your twin:</span>
+                            <span class="font-serif italic" x-text="`“${softenMasks(lane.gate.your_twin_reason)}”`"></span>
+                          </p>
+                        </div>
+                      </div>
+                      <p class="mt-4 font-display text-xl font-bold leading-snug" x-text="lane.gate.question"></p>
+                      <div x-show="!lane.gate.sent" class="mt-3 flex flex-wrap gap-2">
+                        <template x-for="(chip, ci) in lane.gate.chips" :key="chip">
+                          <button @click="answerGate(lane, chip)"
+                                  class="px-5 py-2.5 rounded-full font-medium transition shadow-sm"
+                                  :class="ci === 0 ? 'bg-pink-500 text-white hover:bg-pink-600' : 'bg-white border border-pink-200 hover:bg-pink-50'"
+                                  x-text="chip"></button>
+                        </template>
+                      </div>
+                      <p x-show="lane.gate.sent" class="mt-3 text-sm text-stone-600">Sent: <strong x-text="lane.gate.choice ?? 'no answer'"></strong>. Waiting for the other side…</p>
+                      <p class="mt-3 text-xs text-stone-500">No answer counts as no. Nothing is shared unless you both say yes.</p>
+                    </div>
+                  </template>
+                  <template x-if="lane.gateAnswer && (!lane.gateAnswer.met || !lane.verdict)">
+                    <div class="mt-4 rounded-2xl px-4 py-3 border fade-in" data-photo-outcome
+                         :class="lane.gateAnswer.met ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-stone-50 border-stone-200 text-stone-700'">
+                      <p class="font-medium" x-text="lane.gateAnswer.met ? '✨ You both said yes' : 'Photo check: not this time'"></p>
+                      <p class="text-sm" x-text="gateOutcomeText(lane)"></p>
+                    </div>
+                  </template>
+
                   <!-- your check-ins so far (your side only; their human's answers stay private) -->
                   <div x-show="lane.checkpoints.length" class="mt-3">
                     <p class="text-xs uppercase tracking-wider text-stone-400" x-text="`Your check-ins · ${lane.checkpoints.length} of ${TOTAL_CHECKPOINTS}`"></p>
@@ -542,9 +965,9 @@
                       <!-- mutual yes: the reveal moment -->
                       <div x-show="lane.verdict.intro_unlocked" class="match-moment pop-in">
                         <div class="flex items-center justify-center">
-                          <img :src="avatarUrl(human.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow -rotate-6">
+                          <img :src="avatarUrl(human.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow -rotate-6 object-cover">
                           <span class="match-heart">♥</span>
-                          <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow rotate-6"
+                          <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-16 h-16 rounded-full ring-4 ring-white shadow rotate-6 object-cover"
                                :class="lane.partner.revealed ? 'reveal-in' : ''">
                         </div>
                         <p class="mt-2 font-display text-2xl font-extrabold text-white text-center"
@@ -586,13 +1009,13 @@
                       <template x-if="!lane.verdict.intro_unlocked">
                         <div>
                           <div class="rounded-3xl bg-stone-50 border border-stone-200 px-5 py-4">
-                            <p class="font-display text-lg font-bold text-stone-800">Not this one, and here's why</p>
+                            <p class="font-display text-lg font-bold text-stone-800" x-text="gatePassed(lane) ? 'This one is not for you, and that is fine' : `Not this one, and here's why`"></p>
                             <p class="text-sm text-stone-600 mt-0.5">
                               <span x-text="`${roundScore(lane.verdict.paper_score)}% on paper`"></span>
                               <span class="mx-1">→</span>
                               <strong x-text="`${roundScore(lane.verdict.chemistry_score)}% chemistry`"></strong>
                             </p>
-                            <p x-show="myReflection(lane)?.iSaidNo" class="text-sm text-stone-700 mt-1">You said you'd rather not meet. That call is always yours.</p>
+                            <p x-show="myReflection(lane)?.iSaidNo && !gatePassed(lane)" class="text-sm text-stone-700 mt-1">You said you'd rather not meet. That call is always yours.</p>
                             <p class="text-xs text-stone-500 mt-1">They stay anonymous, and so do you. Their side of the date is theirs.</p>
                           </div>
                           <div x-show="lane.verdict.clash_type" class="mt-3">
@@ -652,9 +1075,9 @@
             <template x-for="lane in finalSummary.intros" :key="'intro' + lane.id">
               <div class="mt-8 match-moment match-moment-lg text-left sm:text-center">
                 <div class="flex items-center justify-center">
-                  <img :src="avatarUrl(human.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg -rotate-6">
+                  <img :src="avatarUrl(human.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg -rotate-6 object-cover">
                   <span class="match-heart match-heart-lg">♥</span>
-                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg rotate-6">
+                  <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-24 h-24 rounded-full ring-4 ring-white shadow-lg rotate-6 object-cover">
                 </div>
                 <p class="mt-3 font-display text-3xl font-extrabold text-white text-center" x-text="`You and ${lane.partner.name} can meet`"></p>
                 <p x-show="lane.partner.revealed" class="text-white/90 mt-1 text-center font-medium" x-text="[nameAge(lane.partner), profileLine(lane.partner)].filter(Boolean).join(' · ')"></p>
@@ -671,7 +1094,7 @@
                   <template x-for="(lane, i) in finalSummary.byPaper" :key="'p' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
-                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full">
+                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full object-cover">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
                       <span class="font-display text-xl font-bold" x-text="roundScore(lane.verdict.paper_score) + '%'"></span>
@@ -685,7 +1108,7 @@
                   <template x-for="(lane, i) in finalSummary.byChemistry" :key="'c' + lane.id">
                     <li class="flex items-center gap-3">
                       <span class="font-mono text-stone-400" x-text="i + 1"></span>
-                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full">
+                      <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-9 h-9 rounded-full object-cover">
                       <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
                       <span class="flex-1 font-medium" x-text="lane.partner.name"></span>
                       <span x-show="lane.verdict.intro_unlocked" class="pill bg-pink-50 text-pink-700 text-xs">match ✨</span>
@@ -697,7 +1120,7 @@
               </div>
             </div>
 
-            <div class="mt-10 flex justify-center gap-3">
+            <div class="mt-10 flex flex-wrap justify-center gap-3">
               <button @click="screen = 'dates'" class="px-5 py-2.5 rounded-full border border-pink-200 bg-white hover:bg-pink-50">← Back to the dates</button>
               <button @click="restart()" class="px-5 py-2.5 rounded-full bg-stone-800 text-white hover:bg-stone-700">Try someone else</button>
             </div>
@@ -709,8 +1132,8 @@
 
     <!-- ============================================================ CURTAIN VIEW (control room) -->
     <!-- x-show, not x-if: the chart canvas must survive the curtain being lowered and lifted. -->
-    <aside x-show="splitView" class="curtain h-[calc(100vh-4rem)] flex flex-col font-mono text-slate-300 border-l border-slate-800">
-      <div class="px-5 py-3 border-b border-slate-800 flex items-center gap-3">
+    <aside x-show="splitView" class="curtain lg:h-[calc(100vh-4rem)] flex flex-col font-mono text-slate-300 lg:border-l border-slate-800">
+      <div class="px-5 py-3 border-b border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="w-2 h-2 rounded-full bg-rose-500 pulse-dot"></span>
         <span class="text-sm font-semibold tracking-widest text-slate-100">BEHIND THE CURTAIN</span>
         <span class="text-xs text-slate-500">what the humans never see</span>
@@ -721,7 +1144,7 @@
         Names stay masked here too.
       </p>
 
-      <div class="px-5 pt-3 pb-2 border-b border-slate-800 flex gap-4">
+      <div class="px-5 pt-3 pb-2 border-b border-slate-800 flex flex-col lg:flex-row gap-4">
         <div class="flex-1 min-w-0">
           <p class="text-[11px] tracking-wider text-slate-500">CHEMISTRY PER TURN · computed from signals, not by an LLM · ◆ final = composite</p>
           <div class="h-40 mt-1"><canvas id="chemistry-chart" aria-label="Chemistry per turn for each date, plus the final composite score" role="img"></canvas></div>
@@ -729,7 +1152,7 @@
 
         <!-- Why this score: sits beside the chart's Final point and explains any jump from the last
              turn. Built from the optional verdict.components / metrics; absent → nothing renders. -->
-        <div x-show="lanes.some(l => scoreParts(l.verdict).length)" class="w-72 shrink-0 text-[11px] overflow-y-auto max-h-48">
+        <div x-show="lanes.some(l => scoreParts(l.verdict).length)" class="w-full lg:w-72 shrink-0 text-[11px] overflow-y-auto max-h-48">
           <p class="tracking-wider text-slate-500">WHY THIS SCORE</p>
           <template x-for="lane in lanes.filter(l => scoreParts(l.verdict).length)" :key="'why-' + lane.id">
             <div class="mt-1.5">
@@ -753,14 +1176,14 @@
         </div>
       </div>
 
-      <div class="flex-1 min-h-0 grid divide-x divide-slate-800" :class="lanes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
+      <div class="flex-1 min-h-0 grid lg:divide-x divide-slate-800" :class="lanes.length > 1 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'">
         <template x-for="lane in lanes" :key="'lane-' + lane.id">
           <div class="flex flex-col min-h-0">
             <!-- lane header -->
             <div class="px-3 py-2 border-b border-slate-800 flex items-center gap-2 text-xs">
               <span class="w-2.5 h-2.5 rounded-full" :style="`background: ${lane.color}`"></span>
               <!-- same illustrated face as the product side, so the two views visibly describe one date -->
-              <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-5 h-5 rounded-full ring-1 ring-slate-700">
+              <img :src="avatarUrl(lane.partner.id, 'face')" alt="" class="w-5 h-5 rounded-full ring-1 ring-slate-700 object-cover">
               <span class="text-slate-100 font-semibold whitespace-nowrap" x-text="lane.partner.name.toUpperCase()"></span>
               <span class="text-slate-500 whitespace-nowrap" x-text="(PICK_LABELS[lane.pick] ?? '').toLowerCase()"></span>
               <span class="ml-auto px-1.5 py-0.5 rounded"
@@ -769,14 +1192,14 @@
                       'bg-amber-500/20 text-amber-300': lane.state === 'awaiting_human',
                       'bg-slate-700/50 text-slate-400': lane.state === 'done' || lane.state === 'waiting',
                     }"
-                    x-text="lane.state === 'awaiting_human' ? (lane.pause?.sent ? '⏸ RESUMING…' : `⏸ ASKING ${secondsLeft(lane)}s`)
+                    x-text="lane.state === 'awaiting_human' ? (activeAsk(lane)?.sent ? '⏸ RESUMING…' : `⏸ ASKING ${secondsLeft(lane)}s`)
                           : lane.state === 'running' ? `● LIVE T${lane.turn}/${TOTAL_TURNS}`
                           : lane.state.toUpperCase()"></span>
               <span class="text-slate-400" x-text="lane.chemistry == null ? '' : `chem ${roundScore(lane.chemistry)}`"></span>
             </div>
 
             <!-- lane feed -->
-            <div :data-scroll="'lane-' + lane.index" class="flex-1 overflow-y-auto p-3 space-y-2 text-[12.5px] leading-relaxed">
+            <div :data-scroll="'lane-' + lane.index" class="curtain-feed flex-1 overflow-y-auto p-3 space-y-2 text-[12.5px] leading-relaxed">
               <template x-for="item in lane.feed" :key="item.key">
                 <div class="fade-in">
                   <!-- handshake -->
@@ -865,6 +1288,28 @@
                     </div>
                   </template>
 
+                  <template x-if="item.type === 'photo_gate'">
+                    <div class="rounded border border-pink-500/60 bg-pink-500/10 px-3 py-2">
+                      <p class="text-[11px] tracking-wider text-pink-300" x-text="`📸 PHOTO GATE · each human sees the other's photo, no name · asking ${human?.name ?? 'the human'}`"></p>
+                      <p class="text-pink-50 font-sans" x-text="`“${item.payload.question}”`"></p>
+                      <p class="text-[11px] text-pink-200/70 mt-0.5" x-text="`chemistry ${roundScore(item.payload.chemistry)} · chips: ${(item.payload.chips ?? []).join(' | ')} · ${item.payload.deadline_s}s, no answer = no`"></p>
+                      <p x-show="item.payload.your_twin_reason" class="text-[11px] text-slate-400 mt-0.5" x-text="`their twin said: ${item.payload.your_twin_reason}`"></p>
+                    </div>
+                  </template>
+                  <template x-if="item.type === 'photo_answer'">
+                    <div class="rounded border px-3 py-2" :class="item.payload.met ? 'border-emerald-600/50 bg-emerald-500/10' : 'border-slate-600 bg-slate-800/60'">
+                      <p class="text-[11px] tracking-wider" :class="item.payload.met ? 'text-emerald-300' : 'text-slate-300'"
+                         x-text="item.payload.met ? '📸 PHOTO GATE · MUTUAL YES, reveal follows' : '📸 PHOTO GATE · NO MUTUAL YES, nothing shared'"></p>
+                      <template x-for="ans in item.payload.answers ?? []" :key="ans.side">
+                        <p class="mt-0.5 flex items-baseline gap-1.5">
+                          <span class="w-24 shrink-0 whitespace-nowrap text-slate-500" x-text="ans.side === 'a' ? 'you' : 'their human'"></span>
+                          <span class="font-sans text-slate-100" x-text="`“${ans.answer}”`"></span>
+                          <span class="tag" :class="'tag-' + (ans.chip === 0 ? 'positive' : 'negative')" x-text="sourceLabel(ans.source)"></span>
+                        </p>
+                      </template>
+                    </div>
+                  </template>
+
                   <!-- votes + verdict -->
                   <template x-if="item.type === 'vote'">
                     <p :class="item.payload.yes ? 'text-emerald-300' : 'text-rose-300'"
@@ -896,5 +1341,27 @@
       </div>
     </aside>
   </main>
+
+  <!-- ================================================================ in-page confirmations (never window.confirm) -->
+  <div x-show="deleteOpen" x-cloak x-transition.opacity class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50"
+       role="dialog" aria-modal="true" aria-labelledby="delete-title" @click.self="deleteOpen = false">
+    <div class="card p-6 w-full max-w-md">
+      <h2 id="delete-title" class="font-display text-2xl font-bold">Delete your account?</h2>
+      <p class="mt-2 text-stone-600">This removes your profile, photos, selfie check result, twin and any dates it was on. It can't be undone.</p>
+      <p x-show="formError" role="alert" class="mt-3 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
+      <div class="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+        <button class="px-5 py-2.5 rounded-full border border-pink-200 bg-white hover:bg-pink-50" @click="deleteOpen = false">Keep my account</button>
+        <button class="px-5 py-2.5 rounded-full bg-rose-600 text-white font-medium hover:bg-rose-700 disabled:opacity-60" :disabled="formBusy" @click="confirmDeleteAccount()" x-text="formBusy ? 'Deleting…' : 'Delete everything'"></button>
+      </div>
+    </div>
+  </div>
+
+  <div x-show="toastText" x-cloak x-transition class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(520px,92vw)]" role="status">
+    <div class="card px-5 py-3 flex items-start gap-3 !border-emerald-200 !bg-emerald-50">
+      <span aria-hidden="true">✓</span>
+      <p class="flex-1 text-sm text-emerald-900" x-text="toastText"></p>
+      <button class="text-emerald-500 hover:text-emerald-800" @click="toastText = ''" aria-label="Dismiss">✕</button>
+    </div>
+  </div>
 </body>
 </html>
