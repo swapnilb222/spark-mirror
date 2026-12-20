@@ -163,12 +163,14 @@
         "voice_anchors": [
           "Was that weird? Sorry, that was probably weird.",
           "I see enough chaos at work.",
-          "Honestly, what do you think? I'm terrible at deciding."
+          "Honestly, what do you think? I'm terrible at deciding.",
+          "I fly to Auckland in March. Two years of travel nursing. I keep saying it out loud to make it real."
         ],
         "private_goals": [
           "feel safe being a bit anxious",
           "see kindness, not just hear about it"
-        ]
+        ],
+        "life_plans": "You have signed a two-year travel-nursing contract in Auckland and you fly out in March. You have wanted this for years and won't give it up for anyone. You have tried long distance before and it broke you, so you won't do it again: whoever you fall for would have to come with you."
       }
     },
     {
@@ -636,12 +638,14 @@
         "stress_response": "freezes and hands the decision back with a question; waits to be told it's okay; never the one who decides",
         "voice_anchors": [
           "Sorry, is this okay?",
-          "Oh no. Um... what do you think we should do?"
+          "Oh no. Um... what do you think we should do?",
+          "I just got the keys to a flat ten minutes from my mam's. I'm not going anywhere."
         ],
         "private_goals": [
           "feel safe enough to stop apologizing",
           "find someone gentle who asks real questions"
-        ]
+        ],
+        "life_plans": "You have just got the keys to a flat ten minutes from your mam's in Dublin. You want to put down roots there and have kids in a few years. You will not move abroad, and you won't do long distance: you want someone who is here."
       }
     }
   ]

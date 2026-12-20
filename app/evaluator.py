@@ -239,6 +239,10 @@ def classify_clash(a: Persona, b: Persona, turns: list[dict], chemistry: float,
     trap_signals = sum(counts[tag] for tag in TRAP_TAGS)
     if trap_signals and self_trait_overlap(a, b) >= MIRROR_TRAP_OVERLAP:
         return "MIRROR_TRAP"
+    # Values that clash without any shared self-claim behind them: not a Mirror Trap (nobody
+    # claimed to be alike), just two lives heading different ways, which only disclosure shows.
+    if counts["VALUES_CLASH"]:
+        return "HIDDEN_VALUES"
     if counts["PACING_CLASH"] >= MIN_PACING_CLASHES or (counts["PACING_CLASH"] and not trap_signals):
         return "PACING_MISMATCH"
     return None
@@ -307,7 +311,8 @@ async def cast_vote(viewer: Persona, turns: list[dict], llm: LLM, call_prefix: s
                     chemistry: float) -> Vote:
     twin = viewer.twin
     system = VOTE_SYSTEM.format(
-        name=viewer.name, goals="; ".join(twin.private_goals),
+        name=viewer.name, goals="; ".join(twin.private_goals) + (
+            f". Where your life is heading: {twin.life_plans}" if twin.life_plans else ""),
         twin=f"traits: {', '.join(t.name for t in twin.traits)}; humor: {twin.humor}; "
              f"pacing: {twin.pacing}; under stress: {twin.stress_response}")
     messages = [{"role": "user", "content": "The date:\n" + transcript_for(viewer, turns)}]
@@ -331,6 +336,7 @@ CLASH_LABELS: dict[str, str] = {
     "EMERGENT_DEALBREAKER": "Emergent Dealbreaker: a dealbreaker showed up in behavior",
     "CHAMELEON": "Chameleon: one side mirrored everything, so there was no real signal",
     "ANXIETY_SPIRAL": "Anxiety Spiral: both waited to be reassured, so nobody made a plan",
+    "HIDDEN_VALUES": "Hidden Values Clash: what each wants from life only came out on the date",
 }
 
 SUMMARY_SYSTEM = """You narrate the result of a date between two AI twins for a dating app.

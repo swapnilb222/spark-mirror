@@ -437,3 +437,16 @@ def test_a_no_counts_by_chip_even_when_the_words_differ():
     timed_out = [{"checkpoint": 4, "answers": [
         {"side": "a", "answer": "No, not for me", "chip": 2, "source": "timeout"}]}]
     assert "didn't answer" in human_outcome(a, b, timed_out, intro=False)
+
+
+# ---------------------------------------------------------------- the Hidden Values Clash
+
+def test_values_that_clash_without_a_shared_claim_are_hidden_values():
+    cast = {p["id"]: Persona(**p) for p in load_personas()}
+    turns = [{"turn": i, "speaker": "dev" if i % 2 else "clara", "speech": "...",
+              "private": TurnOutput(internal_thought="", speech="...", vibe_delta=-0.2,
+                                    signal_tags=["VALUES_CLASH"] if i == 14 else [])}
+             for i in range(1, 19)]
+    assert classify_clash(cast["dev"], cast["clara"], turns, 48, mutual_yes=False) == "HIDDEN_VALUES"
+    # A date that went well stays unlabelled, even if one value didn't line up.
+    assert classify_clash(cast["dev"], cast["clara"], turns, 80, mutual_yes=True) is None

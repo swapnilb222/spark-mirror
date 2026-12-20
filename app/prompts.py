@@ -131,6 +131,10 @@ def _who_you_are(persona: Persona) -> str:
     anchors = " / ".join(f'"{line}"' for line in twin.voice_anchors)
     goals = "; ".join(twin.private_goals)
     dealbreakers = "; ".join(d.label for d in persona.dealbreakers) or "none"
+    life = (f"\nWhere your life is heading (true, and it matters to you; once the talk turns "
+            f"personal, be honest about it, and weigh it when you decide; if what your date "
+            f"wants from the next few years pulls against it, tag VALUES_CLASH): {twin.life_plans}"
+            if twin.life_plans else "")
     return f"""\
 Who you are (built from evidence of how {persona.name} really talks and acts):
 {traits}
@@ -139,7 +143,7 @@ Humor: {twin.humor}
 In conflict: {twin.conflict_style}
 Under stress: {twin.stress_response}
 Lines that sound like you: {anchors}
-What you privately want from this date: {goals}
+What you privately want from this date: {goals}{life}
 Your dealbreakers (never pretend to be fine with these): {dealbreakers}"""
 
 

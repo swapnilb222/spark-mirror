@@ -48,6 +48,7 @@ const CLASH_LABELS = {
   EMERGENT_DEALBREAKER: 'Emergent Dealbreaker',
   CHAMELEON: 'Chameleon Detected',
   ANXIETY_SPIRAL: 'Anxiety Spiral',
+  HIDDEN_VALUES: 'Hidden Values Clash',
 };
 const CLASH_EXPLAINERS = {
   MIRROR_TRAP: 'Both profiles said the same thing. Only one of them meant it.',
@@ -55,6 +56,7 @@ const CLASH_EXPLAINERS = {
   EMERGENT_DEALBREAKER: 'The profile passed the dealbreaker check. The behaviour did not.',
   CHAMELEON: 'Pleasant on the surface, but no real signal underneath.',
   ANXIETY_SPIRAL: 'Both waited to be reassured; nobody made the plan.',
+  HIDDEN_VALUES: 'Every check passed. Then they talked about the next few years.',
 };
 const GUARDRAIL_LABELS = {
   personal_info: 'personal info',

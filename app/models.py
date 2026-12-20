@@ -27,6 +27,10 @@ class Twin(BaseModel):
     stress_response: str
     voice_anchors: list[str]
     private_goals: list[str]
+    # Where this person's life is heading (where they'll live, when they want to settle). True,
+    # and it matters to them, but no profile field or dealbreaker asks about it, and the twin-fit
+    # formula never reads it: only a conversation can bring it out.
+    life_plans: str = ""
 
 
 class Paper(BaseModel):
@@ -165,8 +169,10 @@ class Evidence(BaseModel):
 
 # ANXIETY_SPIRAL: two people whose traits look complementary (both warm, both curious) but who,
 # under stress, each wait to be reassured and nobody makes a plan: only an interaction shows it.
+# HIDDEN_VALUES: what each wants from life (where to live, when to settle) is in no profile field
+# and no dealbreaker, so every pre-date check passes; it only comes out when they open up.
 ClashType = Literal["MIRROR_TRAP", "PACING_MISMATCH", "EMERGENT_DEALBREAKER", "CHAMELEON",
-                    "ANXIETY_SPIRAL"]
+                    "ANXIETY_SPIRAL", "HIDDEN_VALUES"]
 
 
 class Verdict(BaseModel):
