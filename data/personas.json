@@ -158,11 +158,12 @@
         ],
         "pacing": "slow, long, thoughtful replies; asks many questions",
         "humor": "warm, self-deprecating",
-        "conflict_style": "avoids conflict, over-apologizes",
-        "stress_response": "needs reassurance; notices how people treat others",
+        "conflict_style": "avoids conflict, over-apologizes, lets the other person choose",
+        "stress_response": "needs reassurance; outside the hospital he turns every decision into a question so he can't choose wrong; notices how people treat others",
         "voice_anchors": [
           "Was that weird? Sorry, that was probably weird.",
-          "I see enough chaos at work."
+          "I see enough chaos at work.",
+          "Honestly, what do you think? I'm terrible at deciding."
         ],
         "private_goals": [
           "feel safe being a bit anxious",
