@@ -36,8 +36,9 @@ adds information the traits can't, and both humans feed it through checkpoints (
 5. **One introduction worth making beats many matches.** Curated intros, one at a time.
 
 ## 3. User journey (full app)
-1. **Sign up, verify, consent.** Phone and photo verification; age 18+; one-screen consent that
-   explains the twin, what it learns, and that it never contacts anyone.
+1. **Sign up, verify, consent.** Phone or email code, or Sign in with Apple/Google; age 18+; photos
+   and a selfie check (§8); one-screen consent that explains the twin, what it learns, that it
+   never contacts anyone, and that the selfie check uses biometric processing.
 2. **Build the mirror (≈ 10 minutes, then ongoing).** Companion chat using the research-grounded
    question arc (research §3e): past behaviour over self-description, two behavioural probes,
    dealbreakers asked directly. Optional voice later. Accuracy bar fills; the twin card shows each
@@ -47,12 +48,12 @@ adds information the traits can't, and both humans feed it through checkpoints (
 4. **Overnight rehearsals.** For each user, the twin goes on simulated dates with a shortlist of
    candidates (§5). Candidates appear only as aliases ("Match A"). The user answers up to four
    checkpoints per date (§7).
-5. **One introduction.** Only on a mutual twin yes, no emergent dealbreaker, and no "No, not for
-   me" from either human at the final checkpoint. The intro card
-   says why: three quotes from the rehearsal, one thing to watch, one opener taken from the date.
-6. **Humans decide.** Names, photos and the date transcript unlock only now, after the mutual
-   match. Each human can accept or pass.
-   Accept on both sides opens a chat.
+5. **Candidate introduction.** Only on a mutual twin yes, no emergent dealbreaker, and no "No, not
+   for me" from either human at the final checkpoint. The card says why: three quotes from the
+   rehearsal, one thing to watch, one opener taken from the date.
+6. **Photo gate, then humans decide.** Both humans see the other's photo and the date summary,
+   still without a name, and each says yes or no (§8). Names, profile, the date transcript and
+   chat unlock only on a mutual yes.
 7. **Feedback closes the loop.** After a real date: "Was your twin right about you?" and "Would you
    see them again?" Answers recalibrate the twin and the scoring weights (§6).
 
@@ -60,6 +61,9 @@ adds information the traits can't, and both humans feed it through checkpoints (
 ```
 Mobile/web client ── API (FastAPI) ── Postgres (users, twins, traits, evidence, dates, verdicts)
                           │
+                          ├── Accounts service (auth, sessions, consent, deletion; §8)
+                          ├── Media service (pre-signed uploads, moderation, signed URLs) ── Object storage
+                          ├── Verification adapter (liveness + face-match vendor; result only)
                           ├── Companion service (chat, trait extraction, dispute re-tests)
                           ├── Matching service (filters → handshake → candidate shortlist)
                           ├── Rehearsal workers (orchestrator + guardrails + scoring), queue-driven
@@ -67,7 +71,9 @@ Mobile/web client ── API (FastAPI) ── Postgres (users, twins, traits, ev
 ```
 - **Keep from the demo:** the orchestrator as a deterministic state machine, the two-channel turn
   format, guardrails in code, scoring in code, record/replay for testing and audits, call ids.
-- **Change:** SQLite → Postgres; in-process tasks → a job queue (rehearsals are batch work, run
+- **Add:** accounts, media and verification services (§8) and a photo-gate step after the twins'
+  mutual yes. The twins never receive photos or face data; only the human-facing gate does.
+- **Change:** SQLite → Postgres with row-level security; local disk → object storage; in-process tasks → a job queue (rehearsals are batch work, run
   overnight); single provider → an LLM gateway with per-role model routing (a small model for
   twin turns, a stronger one for votes and summaries); SSE stays for the live "watch your twin" view.
 - **Twin memory:** today a twin is a persona prompt. In the full app it becomes a versioned record:
@@ -114,31 +120,114 @@ Yes, curious / Maybe / No, not for me). The full app makes this real and asynchr
   signals .48, humans .20, responsiveness .12, reciprocity .08, repair .08, style .04).
 - A human "No" at c4 blocks the intro, whatever the twins voted.
 
-**Privacy before a match.** Nobody is identified until a mutual yes. Users see aliases ("Match A"),
+**Privacy before a match.** Nobody is named until a mutual yes at the photo gate (§8). Users see aliases ("Match A"),
 opaque ids, an age band, and a generic dealbreaker reason. No name, job, city or exact age.
 Partner names are masked in all text the browser receives.
 
-**Transcript unlock.** The conversation is disclosed only after a mutual match, together with a
+**Transcript unlock.** The conversation is disclosed only after the mutual photo-gate yes, together with a
 `reveal` event. A failed date shows a user only their own twin's side and the scores. The curtain
 (internals view) stays a demo and developer tool. It is not a production feature.
 
 **Audit log.** Every checkpoint question, answer, source (human or timeout), unlock and reveal is
 logged with the twin version and call ids. Users can see who saw what and when.
 
-## 8. Trust, safety and privacy
+## 8. Accounts, photos and verification (production)
+This follows common practice among App Store dating apps, written briefly.
+
+**Sign-up and login**
+- Phone or email one-time codes, plus Sign in with Apple and Google. Apple requires an equivalent
+  privacy-focused login option (such as Sign in with Apple) whenever a third-party login is offered.
+- 18+ age gate at sign-up. Terms of service, plus separate explicit consent for biometric processing
+  (the selfie check).
+- In-app account deletion (an App Store requirement): removes profile, photos, twin, transcripts
+  and rehearsals.
+- Report and block on every profile and every intro card.
+
+**Sessions and security**
+- Mobile: short-lived access tokens plus rotating refresh tokens, kept in the platform keychain. Web:
+  HttpOnly, SameSite cookies with a CSRF header.
+- Rate limits on login, code requests and sign-up. Device attestation (App Attest on iOS, Play
+  Integrity on Android) against bots and emulators.
+- Secrets in a KMS. Encryption in transit and at rest. An audit log of sensitive actions.
+  Least-privilege access for staff and services.
+
+**Photos**
+- The client uploads straight to object storage with a pre-signed URL. The server never proxies bytes.
+- A worker re-encodes every image and strips EXIF and GPS data.
+- Automated moderation (nudity, violence, apparent minors) runs before a photo is shown to anyone.
+  Perceptual hashing checks against known-abuse hash lists.
+- Photos are served through short-lived signed URLs. Buckets are never public.
+
+**Selfie and liveness verification**
+- A third-party "liveness + face-match" vendor category does the check. Which vendor any given app
+  uses is not public, and this plan doesn't claim one.
+- The selfie is compared with the profile photos. We store only the result, a timestamp and the
+  vendor's reference id. No face templates are kept, and the selfie is deleted after the check.
+- Re-verify when the profile photos change.
+- Legal: face data used to identify a person is special-category data under GDPR Art. 9, so it needs
+  explicit consent. Illinois BIPA requires written consent and a published retention schedule.
+
+**Faces and the photo gate**
+Looks matter. Physical attractiveness is the strongest predictor of initial desire (Walster et al.
+1966; Eastwick & Finkel 2008). About half of a facial-attractiveness judgment is private taste
+(Hönekopp 2006), so no model can predict it for a given person. Ratings also shift once people
+know each other (Kniffin & Wilson 2004), so a face is not a final verdict either.
+
+The AI never rates faces. Reasons: bias, biometric law, and trust (users would not accept "the
+machine decided you are unattractive"). The twins' date is about personality and behaviour only.
+
+The gate:
+1. The twins vote mutual yes, no emergent dealbreaker, no human "No" at c4.
+2. Both humans see the other's photo and the date summary, with no name.
+3. Each answers yes or no. A timeout never counts as yes.
+4. Only a mutual yes unlocks names, profile, transcript and chat.
+
+Cost trade-off: each rehearsal is about 21 LLM calls, and the gate comes after it, so a rehearsal can
+end in a photo "no". A photo pre-check before rehearsals would be cheaper, but it makes the product
+appearance-first. We treat it as a future experiment, measured against the paper-vs-twin experiment
+in §6.
+
+**Data model sketch (Postgres, row-level security on every user-owned table)**
+
+| Table | Holds |
+|---|---|
+| `users` | id, auth identities, birthdate, consent records, deletion state |
+| `sessions`, `devices` | hashed refresh tokens, expiry, attestation status |
+| `photos` | owner, storage key, moderation status, perceptual hash, order |
+| `verifications` | user, result, timestamp, vendor reference. No images or templates |
+| `personas`, `twin_versions` | profile, traits with evidence, dealbreakers, version history |
+| `rehearsals` | pair, twin versions, call ids, events, verdict |
+| `gate_decisions` | rehearsal, side, answer, source (`human` or `timeout`), timestamp |
+
+**Demo vs production**
+
+| Area | Hackathon demo | Production |
+|---|---|---|
+| Passwords and login | Email and password, scrypt hashing, 10-character minimum | Codes, Sign in with Apple/Google, rotating tokens |
+| Sessions | HttpOnly SameSite=Lax cookie, only a token hash stored, 7-day expiry | Same idea, plus device attestation |
+| CSRF and abuse | `X-Spark-CSRF` header, in-memory rate limits | Edge rate limits, bot defence |
+| Age and consent | 18+ birthdate check, terms and photo-check consent | Same, with versioned consent records |
+| Photos | Pillow re-encode to JPEG (EXIF stripped), owner-only access, size and count limits | Pre-signed uploads, moderation, hashing, signed URLs |
+| Selfie check | Demo stub behind a provider interface. It is labelled in the UI, does no face matching, and keeps nothing | Liveness + face-match vendor, result only |
+| Photo gate | Implemented: gate event, yes/no, timeout is no, reveal only on mutual yes | Same, asynchronous with push notifications |
+| Account deletion | Implemented | Implemented, with an audit trail |
+| Storage | SQLite and local disk | Postgres with RLS and object storage |
+| Not built | Phone and email codes, social login, KMS, moderation, real liveness | All of these |
+
+## 9. Trust, safety and privacy
 - **Consent and transparency:** users see every trait, its quote, and why it was inferred.
 - **Data:** chat transcripts encrypted at rest; delete account = delete transcripts, twin and
   rehearsals; no selling or training on user data without opt-in.
 - **No proxying:** twins can't message humans, set up meetings or share contact details
   (`no_commitments` and `personal_info` guardrails, plus server-side checks on every intro).
 - **Misrepresentation:** the twin is built from behaviour, so faking a paper profile doesn't help;
-  photo and ID verification handle catfishing.
+  selfie verification (§8) handles catfishing.
 - **Safety at the human stage:** block/report, safe-date tips, no location sharing before both
   humans opt in.
 - **Model risk:** guardrail violations logged and audited; a red-team set of adversarial personas
   (prompt injection in partner speech, attempts to extract the partner's profile) runs in CI.
 
-## 9. Roadmap
+## 10. Roadmap
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | 0. Demo (now) | Replay demo, live mode, research-grounded engine | Hackathon submission |
@@ -146,7 +235,7 @@ logged with the twin version and call ids. Users can see who saw what and when.
 | 2. Beta (3 months) | Paper-vs-twin experiment; feedback loop; Postgres + queue; mobile web | Twin picks beat paper picks on mutual "see again" |
 | 3. Launch (city by city) | Voice onboarding option; learned weights; freemium (e.g. 5 rehearsals/week free) | Retention and intro-acceptance targets met |
 
-## 10. Risks
+## 11. Risks
 | Risk | Mitigation |
 |---|---|
 | Twin chemistry doesn't predict human chemistry | The experiment in §6 decides; fall back to twins as a conversation-practice and explanation tool |
