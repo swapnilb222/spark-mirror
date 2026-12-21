@@ -104,8 +104,12 @@ What a judge sees in the demo:
 4. Her twin goes on **both dates at once**: three scenes, 18 turns (a café, a walk in the rain,
    somewhere quiet). The product view shows only progress. Click **Lift the curtain** for the
    demo-only view: both twins' private thoughts, signal tags and a live chemistry chart.
-5. **Four check-ins.** At the café mix-up, the rain and the quiet moment, the companion asks Maya a
-   casual question and her answer steers her twin. The other person's human is asked too. After the
+5. **Four check-ins, and her twin asks when it's unsure.** At the café mix-up, the rain and the
+   quiet moment, the companion asks Maya a casual question and her answer steers her twin; the other
+   person's human is asked too. Once, when the date touches something her twin doesn't know about
+   her, it quietly checks with her through the companion (*"Do you ever think about having kids
+   someday?"*) and uses the answer on its next turn. In the product view these are just messages
+   from her companion: no "date paused", no "checkpoint 2 of 4". The curtain shows what's behind them. After the
    goodbye she is asked directly: *"After tonight, would you want to meet them?"* A human's "no"
    always wins over the twins.
 6. **Match A fails: "Mirror Trap"**: they both *called* themselves spontaneous; only he meant it.
@@ -206,6 +210,18 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
   twin. After the goodbye each human is asked directly whether they want to meet. No answer in
   time: the twin falls back on its stored personality. Onboarding says up front that the companion
   may ask such questions.
+- **Dates that sound like people.** Twins talk in short spoken turns, react before adding their
+  own thing, don't interview each other, and each keeps a private read on who the other really is
+  from what they *do* (shown in the curtain).
+- **The twin checks in with its human.** A twin built from a ten-minute chat has gaps. When the
+  date touches one (kids, moving, money, faith), it asks its human one casual question through the
+  companion, never mentioning the date, and uses the answer. At most two per date, only on turns
+  the code allows. Every answer is something the companion learned: the twin card lists it, and a
+  signed-up user's twin keeps it for the next date. (The shared demo humans never store answers,
+  so one visitor's answers can't reach the next.)
+- **Long-term or short-term, both welcome.** Each profile says what the person is looking for
+  (long-term, short-term, or open to either). Long-term and short-term are never matched; open fits
+  both. Short-term is a goal like any other.
 - **Privacy by default.** Before a mutual yes the server sends the browser aliases only ("Match A")
   and opaque ids: no name, job, city, picture or which dealbreaker failed, and the partner's name is
   masked in every line (`app/privacy.py`). The conversation can be read only after a match.
@@ -255,6 +271,7 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
 | Second date = the twin's pick | Matching on behavior finds people that matching on self-description misses. |
 | Dealbreakers asked directly, style inferred | A guessed dealbreaker would be a broken guardrail. |
 | Privacy before a match, enforced on the server | The whole point is that you only meet, or even learn who someone is, after a mutual yes. Hiding names in the page isn't enough; the browser never receives them. |
+| The twin asks its own human mid-date, disguised as a companion message | A twin is only as good as what it knows. Asking at the moment it matters gets a better answer than any profile question, and the human isn't pulled out of their evening by "your date is paused". The fact isn't hidden (consent at sign-up, a "picked up lately" list on the twin card); only the timing is. |
 | A longer date with humans checking in on both sides | Matching twins on traits would make the date pointless; chemistry is pair-specific and shows only in the interaction, and the humans' own reactions count. |
 | Faces judged by people, at a photo gate after the date | Attraction is partly private taste, so a model can't judge it, and face-rating AI carries bias and biometric-law risk. Showing the photo after the date means you see the face already knowing why your twin liked them. |
 | Real accounts, verification as a labelled stub | Accounts, sessions and photo handling are built properly; real liveness checking needs a vendor, and a fake check presented as real would mislead. |
