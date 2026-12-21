@@ -233,12 +233,15 @@ class Watching:
 
 @pytest.mark.parametrize("a, b", [("maya", "pranav"), ("maya", "leo"), ("dev", "zara"),
                                    ("dev", "clara")])
-def test_recordings_without_asks_replay_exactly(a, b):
-    """Recorded before asks existed: no ask, no read, and every call hits its own recording (no
-    branch fallback), on the recorded path (each human's own persona chips)."""
+def test_every_recording_replays_exactly_on_its_recorded_path(a, b):
+    """Each recording, old (no asks) or new (the twin asks its human), replays with every call
+    hitting its own recording (no branch fallback) when answered the way the recorder did: each
+    human's own persona chips, and a twin's question answered with the persona's likeliest chip."""
     replay = ReplayProvider.load(RECORDINGS_DIR)
-    if not any(k.startswith(f"{a}-{b}/") for k in replay.recordings):
+    pair = {k: v for k, v in replay.recordings.items() if k.startswith(f"{a}-{b}/")}
+    if not pair:
         pytest.skip(f"no recording for {a}-{b}")
+    recorded_ask = any('"ask_human":{' in v.replace(" ", "") for v in pair.values())
     llm = Watching(replay)
     path = "".join(str(chip_for_persona(cp, CAST[a])) for cp in CHECKPOINTS[:3])
     by_question = {cp.question: int(d) for cp, d in zip(CHECKPOINTS, path)}
@@ -246,15 +249,16 @@ def test_recordings_without_asks_replay_exactly(a, b):
     async def ask_human(date_id, question, chips, timeout_s):
         if question in by_question:
             return chips[by_question[question]], "human"
-        return "", "timeout"
+        if question in {cp.question for cp in CHECKPOINTS} or tuple(chips) == GATE_CHIPS:
+            return "", "timeout"
+        return chips[ask_chip_for_persona(chips, CAST[a])], "human"     # the twin asked
 
     events = date(llm, ask_human, a, b)
     assert not of(events, "error")
     assert of(events, "verdict")
-    assert not of(events, "pause", kind="twin_ask")
     assert all(i in replay.recordings for i in llm.ids), [i for i in llm.ids
                                                          if i not in replay.recordings]
-    assert all(t["private"]["ask_human"] is None for t in of(events, "turn"))
+    assert bool(of(events, "pause", kind="twin_ask")) == recorded_ask
 
 
 # ---------------------------------------------------------------- parsing is forgiving
