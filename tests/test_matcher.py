@@ -209,3 +209,15 @@ def test_goal_defaults_from_the_long_term_fact_and_keeps_it_in_step(cast):
     short = Persona(**{**cast["leo"].model_dump(), "relationship_goal": "short_term"})
     assert open_minded.facts["wants_long_term"] is True
     assert short.facts["wants_long_term"] is False
+
+
+def test_the_twin_is_curious_about_different_things_for_each_goal():
+    from app.prompts import twin_system_prompt
+    raw = next(p for p in load_personas() if p["id"] == "maya")
+    prompts = {goal: twin_system_prompt(Persona.model_validate({**raw, "relationship_goal": goal}),
+                                        "Match A")
+               for goal in ("long_term", "short_term", "open")}
+    assert "next few years" in prompts["long_term"]
+    assert "not after anything serious" in prompts["short_term"]
+    assert "next few years" not in prompts["short_term"].split("Your goal:")[1][:400]
+    assert "open to casual or long-term" in prompts["open"]

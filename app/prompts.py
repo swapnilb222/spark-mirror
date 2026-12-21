@@ -157,6 +157,24 @@ What you privately want from this date: {goals}{life}{learned}
 Your dealbreakers (never pretend to be fine with these): {dealbreakers}"""
 
 
+# What the twin is curious about depends on what its human is looking for: a long-term date tests
+# whether a life could fit together; a short-term one tests the spark, fun and honesty about now.
+GOAL_FOCUS = {
+    "long_term": ("{name} wants something long-term: be curious whether a life could fit "
+                  "(ordinary weeks, family, the next few years)."),
+    "short_term": ("{name} wants something casual, not serious: stay in the present (fun, the "
+                   "spark), skip kids and five-year plans, and be honest you are not after anything "
+                   "serious."),
+    "open": ("{name} is open to casual or long-term: start in the present; if there is a spark, "
+             "drift toward where their life is heading."),
+}
+
+
+def goal_focus(persona: Persona) -> str:
+    return "Your goal: " + GOAL_FOCUS[
+        persona.relationship_goal or "long_term"].format(name=persona.name)
+
+
 def twin_system_prompt(persona: Persona, partner_name: str) -> str:
     """The twin's whole identity. Built only from `persona.twin` plus the dealbreaker labels."""
     intro = (
@@ -168,7 +186,8 @@ def twin_system_prompt(persona: Persona, partner_name: str) -> str:
         f"evening goes on from there. You have never seen their profile: you know only what "
         f"{partner_name} says and does in front of you."
     )
-    return "\n\n".join([intro, _who_you_are(persona), RULES, _reply_format()])
+    return "\n\n".join([intro, _who_you_are(persona), goal_focus(persona), RULES,
+                        _reply_format()])
 
 
 # ---------------------------------------------------------------- what the twin is told each turn

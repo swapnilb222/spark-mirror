@@ -221,7 +221,10 @@ hit, the date stops with a clear message instead of hanging. Any OpenAI-compatib
   so one visitor's answers can't reach the next.)
 - **Long-term or short-term, both welcome.** Each profile says what the person is looking for
   (long-term, short-term, or open to either). Long-term and short-term are never matched; open fits
-  both. Short-term is a goal like any other.
+  both. Short-term is a goal like any other. The goal also shapes the date: a long-term
+  twin is curious about ordinary weeks, family and the next few years; a short-term twin stays in
+  the present (fun, the spark) and is honest that it isn't after anything serious
+  (`GOAL_FOCUS` in `app/prompts.py`).
 - **Privacy by default.** Before a mutual yes the server sends the browser aliases only ("Match A")
   and opaque ids: no name, job, city, picture or which dealbreaker failed, and the partner's name is
   masked in every line (`app/privacy.py`). The conversation can be read only after a match.
@@ -350,4 +353,4 @@ batching to cut cost; stopping a date early when it is clearly over.
   their twin.
 - **At runtime:** Groq's free tier (`qwen/qwen3.8-27b`, `openai/gpt-oss-120b`) plays the twins and
   the companion. Every number the app shows is computed in code.
-- I can explain every part of the code; the commit history shows the build within the 72 hours.
+- The commit history shows the build within the 72 hours.
