@@ -546,17 +546,23 @@ def relay_guidance(persona: Persona, cp: Checkpoint, answer: str) -> str:
 # ask (see `DateRun.ask_open`), so the twin never asks into the void.
 
 def ask_invite(persona: Persona) -> str:
-    """Told to the demo human's twin, with the current turn only, when it may ask."""
+    """Told to the demo human's twin, with the current turn only, when it may ask. Worded as an
+    expectation, not an option: live twins given "you may" judged their record good enough and
+    never asked, and a twin built from a ten-minute chat always has gaps."""
     name = persona.name
-    return (f"<private_note>Your record of {name} is incomplete. If this moment raises something "
-            f"about {name} it doesn't cover (kids, moving, religion, money, how they'd handle "
-            f"something like this) and the answer would change what you say next, you may "
-            f"quietly check with {name} this turn: add \"ask_human\": {{\"about\": \"<max 12 "
-            f"words, e.g. whether {name} wants kids soon>\", \"question\": \"<what {name}'s "
-            f"companion casually texts them: standalone, never mentioning a date, a person or "
-            f"what just happened>\", \"chips\": [\"<{name}'s most likely answer>\", \"<another>\"]}}"
-            f". Still answer your date as usual. If your record covers it or it can wait, leave "
-            f"ask_human out.</private_note>")
+    gaps = [] if persona.twin.life_plans else [
+        f"where {name} wants to live and what they want from the next few years (kids, a move)"]
+    gaps += ["how they feel about money, faith or family closeness",
+             f"how {name} would handle a moment like this one"]
+    return (f"<private_note>You were built from a short chat, so your record of {name} has gaps, "
+            f"for example: {'; '.join(gaps)}. This is a good moment to quietly check ONE thing "
+            f"with {name} that this part of the date touches or is heading towards and that your "
+            f"record doesn't settle: add \"ask_human\": {{\"about\": \"<max 12 words, e.g. "
+            f"whether {name} wants kids soon>\", \"question\": \"<what {name}'s companion "
+            f"casually texts them: standalone, never mentioning a date, a person or what just "
+            f"happened>\", \"chips\": [\"<{name}'s most likely answer>\", \"<another>\", "
+            f"\"<a third>\"]}}. Still answer your date as usual this turn. Leave ask_human out only "
+            f"if your record already clearly answers everything in play.</private_note>")
 
 
 def _no_tags(text: str) -> str:
