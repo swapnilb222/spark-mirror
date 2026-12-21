@@ -545,10 +545,11 @@ def relay_guidance(persona: Persona, cp: Checkpoint, answer: str) -> str:
 # call (no extra LLM call), and the invitation is sent only on turns where code would honour an
 # ask (see `DateRun.ask_open`), so the twin never asks into the void.
 
-def ask_invite(persona: Persona) -> str:
-    """Told to the demo human's twin, with the current turn only, when it may ask. Worded as an
-    expectation, not an option: live twins given "you may" judged their record good enough and
-    never asked, and a twin built from a ten-minute chat always has gaps."""
+def ask_invite(persona: Persona, required: bool = False) -> str:
+    """Told to the demo human's twin, with the current turn only, when it may ask. The first
+    chance is required: live twins told they "may" ask (or "should") followed the reply format
+    they'd been shown and never did, and a twin built from a ten-minute chat always has gaps.
+    The twin still chooses what to ask, so the question fits the moment."""
     name = persona.name
     gaps = [] if persona.twin.life_plans else [
         f"where {name} wants to live and what they want from the next few years (kids, a move)"]
@@ -557,12 +558,13 @@ def ask_invite(persona: Persona) -> str:
     return (f"<private_note>You were built from a short chat, so your record of {name} has gaps, "
             f"for example: {'; '.join(gaps)}. This is a good moment to quietly check ONE thing "
             f"with {name} that this part of the date touches or is heading towards and that your "
-            f"record doesn't settle: add \"ask_human\": {{\"about\": \"<max 12 words, e.g. "
+            f"record doesn't settle{': your reply this turn MUST include' if required else ': add'} \"ask_human\": {{\"about\": \"<max 12 words, e.g. "
             f"whether {name} wants kids soon>\", \"question\": \"<what {name}'s companion "
             f"casually texts them: standalone, never mentioning a date, a person or what just "
             f"happened>\", \"chips\": [\"<{name}'s most likely answer>\", \"<another>\", "
-            f"\"<a third>\"]}}. Still answer your date as usual this turn. Leave ask_human out only "
-            f"if your record already clearly answers everything in play.</private_note>")
+            f"\"<a third>\"]}}. Still answer your date as usual this turn."
+            + ("" if required else " Leave ask_human out only if your record already clearly "
+               "answers everything in play.") + "</private_note>")
 
 
 def _no_tags(text: str) -> str:

@@ -357,7 +357,7 @@ class DateRun:
         seat.hear(turn_note(turn))
         hint = stage_hint(turn)
         if speaker.id == self.a.id and self.ask_open(turn):
-            hint = f"{hint}\n{ask_invite(speaker)}"
+            hint = f"{hint}\n{ask_invite(speaker, required=not self.asks)}"
         raw = await self.llm.complete_json(call_id=self.call_id(turn, speaker), system=seat.system,
                                            messages=seat.next_messages(hint), schema=TurnOutput)
 
