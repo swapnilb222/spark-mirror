@@ -545,26 +545,32 @@ def relay_guidance(persona: Persona, cp: Checkpoint, answer: str) -> str:
 # call (no extra LLM call), and the invitation is sent only on turns where code would honour an
 # ask (see `DateRun.ask_open`), so the twin never asks into the void.
 
+ASK_EXAMPLE_ABOUT = "whether NAME likes surprises"   # the example's topic: never a real one
+
+
 def ask_invite(persona: Persona, required: bool = False) -> str:
     """Told to the demo human's twin, with the current turn only, when it may ask. The first
-    chance is required: live twins told they "may" ask (or "should") followed the reply format
-    they'd been shown and never did, and a twin built from a ten-minute chat always has gaps.
-    The twin still chooses what to ask, so the question fits the moment."""
+    chance is required: live twins told they "may" ask followed the reply format they'd been
+    shown and never did, and a twin built from a ten-minute chat always has gaps. The twin still
+    chooses what to ask, so the question fits the moment. The worked example is deliberately off
+    topic (a live twin copied a fill-in example's topic) and spoken TO the human (one asked
+    "What would Maya text a friend…" instead)."""
     name = persona.name
-    gaps = [] if persona.twin.life_plans else [
-        f"where {name} wants to live and what they want from the next few years (kids, a move)"]
-    gaps += ["how they feel about money, faith or family closeness",
-             f"how {name} would handle a moment like this one"]
-    return (f"<private_note>You were built from a short chat, so your record of {name} has gaps, "
-            f"for example: {'; '.join(gaps)}. This is a good moment to quietly check ONE thing "
-            f"with {name} that this part of the date touches or is heading towards and that your "
-            f"record doesn't settle{': your reply this turn MUST include' if required else ': add'} \"ask_human\": {{\"about\": \"<max 12 words, e.g. "
-            f"whether {name} wants kids soon>\", \"question\": \"<what {name}'s companion "
-            f"casually texts them: standalone, never mentioning a date, a person or what just "
-            f"happened>\", \"chips\": [\"<{name}'s most likely answer>\", \"<another>\", "
-            f"\"<a third>\"]}}. Still answer your date as usual this turn."
-            + ("" if required else " Leave ask_human out only if your record already clearly "
-               "answers everything in play.") + "</private_note>")
+    gaps = "money, faith, family" if persona.twin.life_plans else "the next few years (a move, kids), money, faith"
+    need = ("your reply this turn MUST include an \"ask_human\" field" if required
+            else "you may add an \"ask_human\" field")
+    example = ('{"about": "' + ASK_EXAMPLE_ABOUT.replace("NAME", name) + '", "question": '
+               '"Quick one: do you actually like surprises, or secretly hate them?", '
+               '"chips": ["Love them", "Depends who plans them", "Honestly, hate them"]}')
+    return (f"<private_note>You were built from a short chat, so your record of {name} has gaps "
+            f"(e.g. {gaps}). {need[0].upper()}{need[1:]}: {name}'s companion texts them one "
+            f"casual question and tells you the answer before your next turn. Topic: something "
+            f"THIS date is touching that your record doesn't settle. Write it TO {name} as "
+            f"\"you\" (never their name), standalone, never mentioning a date, another person or "
+            f"what just happened. Chips: 2-3 short answers, most likely first. Shape (other "
+            f"topic!): \"ask_human\": {example}. Still answer your date as usual."
+            + ("" if required else " Leave ask_human out if your record already answers "
+               "everything in play.") + "</private_note>")
 
 
 def _no_tags(text: str) -> str:

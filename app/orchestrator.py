@@ -35,7 +35,7 @@ from app.models import DateEvent, DirectorEvent, Persona, TurnOutput, Verdict
 from app.photo_gate import GATE_DEADLINE_S, apply_gate, gate_payload, human_record, is_met, persona_record
 from app.prompts import (
     CHECKPOINTS, DATE_TURNS, DIRECTOR_SCRIPT, EXCHANGE_TAGS, FINAL_CHECKPOINT, RECEIVER_TAGS,
-    SCENES, Checkpoint, ask_answer_note, ask_chip_for_answer, ask_invite, ask_memo,
+    ASK_EXAMPLE_ABOUT, SCENES, Checkpoint, ask_answer_note, ask_chip_for_answer, ask_invite, ask_memo,
     checkpoint_before, chip_for_answer, chip_for_persona, director_events, earlier, follow_up,
     friction_memo, opening_scene, partner_utterance, relay_guidance, scene, scene_memory,
     scene_of, shorten, stage_hint, turn_note, twin_system_prompt,
@@ -316,6 +316,12 @@ class DateRun:
         text = ask.question
         if _GIVES_AWAY.search(text) or re.search(rf"\b{re.escape(self.b.name)}\b", text, re.I):
             log.info("dropped a twin ask that gave the date away: %r", text)
+            return None
+        # The companion texts the human, so a question naming them is about them, not to them
+        # ("What would Maya text a friend…"); an ask that copied the prompt's example is no ask.
+        if (re.search(rf"\b{re.escape(self.a.name)}\b", text, re.I)
+                or ask.about.strip().lower() == ASK_EXAMPLE_ABOUT.replace("NAME", self.a.name).lower()):
+            log.info("dropped a twin ask not written to its human: %r", text)
             return None
         return ask
 

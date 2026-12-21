@@ -22,11 +22,11 @@ from app.db import init_db, load_personas
 from app.evaluator import transcript_for
 from app.llm import RECORDINGS_DIR, ReplayProvider, parse_reply
 from app.main import app, public_events
-from app.models import MAX_LEARNED, Learned, Persona, TurnOutput, Verdict, Vote
+from app.models import MAX_LEARNED, AskHuman, Learned, Persona, TurnOutput, Verdict, Vote
 from app.orchestrator import run_date
 from app.photo_gate import GATE_CHIPS
 from app.prompts import (CHECKPOINTS, ask_chip_for_answer, ask_chip_for_persona,
-                         chip_for_persona, twin_system_prompt)
+                         ask_invite, chip_for_persona, twin_system_prompt)
 from app.privacy import Mask
 
 CAST = {p["id"]: Persona(**p) for p in load_personas()}
@@ -408,3 +408,25 @@ def test_recorder_answers_checkpoints_by_path_asks_as_the_human_and_c4_not_at_al
     assert asyncio.run(ask("d", "q", list(GATE_CHIPS), 1)) == ("", "timeout")
     chips = ["Go with the flow", "Plan it all ahead"]
     assert asyncio.run(ask("d", "Quick one?", chips, 1)) == (chips[1], "human")
+
+
+def test_an_ask_about_the_human_instead_of_to_them_is_dropped():
+    """A live twin wrote "What would Maya casually text a friend…": the companion can't send that."""
+    from app.orchestrator import DateRun
+    run = DateRun.__new__(DateRun)
+    run.a, run.b, run.asks = CAST["maya"], CAST["pranav"], []
+    third_person = AskHuman(about="weekend plans", chips=["Hiking", "Home"],
+                                 question="What would Maya casually text a friend about her weekend?")
+    copied = AskHuman(about="whether Maya likes surprises", chips=["Yes", "No"],
+                           question="Do you like surprises?")
+    fine = AskHuman(about="whether Maya would move abroad", chips=["Yes", "No"],
+                         question="Random one: could you see yourself living in another country?")
+    assert run.usable_ask(third_person, CAST["maya"], 9) is None
+    assert run.usable_ask(copied, CAST["maya"], 9) is None
+    assert run.usable_ask(fine, CAST["maya"], 9) is fine
+
+
+def test_the_invitation_speaks_to_the_human_and_its_example_is_off_topic():
+    text = ask_invite(CAST["maya"], required=True)
+    assert "MUST" in text and 'as \\"you\\"'.replace("\\", "") in text.replace("\\", "")
+    assert "surprises" in text and "kids soon" not in text
