@@ -11,6 +11,7 @@ import json
 import mimetypes
 import uuid
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -20,14 +21,14 @@ from pydantic import BaseModel, Field
 
 from app import accounts
 from app.companion import (CompanionState, build_twin, companion_reply, dispute_trait,
-                           load_onboarding, paper_twin_gaps, state_from_persona)
+                           load_onboarding, paper_twin_gaps, remember_learned, state_from_persona)
 from app.db import db_path, init_db, load_personas, user_personas
 from app.privacy import masks_for, public_candidate, reveal_payload
-from app.dates import DateHub
+from app.dates import DateHub, LiveDate
 from app.llm import get_llm
 from app.matcher import pick_dates, rank_matches
 from app.photo_gate import photo_url
-from app.models import Persona
+from app.models import DateEvent, Learned, Persona
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -43,7 +44,7 @@ async def lifespan(app: FastAPI):
     app.state.personas = {p["id"]: Persona(**p)
                           for p in [*load_personas(), *user_personas(app.state.db)]}
     app.state.companions: dict[str, CompanionState] = {}
-    app.state.dates = DateHub(app.state.db, app.state.llm)
+    app.state.dates = DateHub(app.state.db, app.state.llm, on_event=keep_learned)
     app.state.date_masks = {}          # date_id -> privacy.Mask for the partner (app/privacy.py)
     accounts.init_accounts(app)
     yield
@@ -73,8 +74,25 @@ def companion_for(persona: Persona) -> CompanionState:
 
 
 def current_twin(persona: Persona):
-    """The persona's twin, with trait statuses (disputed or not) taken from the companion."""
-    return persona.twin.model_copy(update={"traits": companion_for(persona).traits})
+    """The persona's twin, with trait statuses (disputed or not) and what it has learned taken
+    from the companion."""
+    state = companion_for(persona)
+    return persona.twin.model_copy(update={"traits": state.traits, "learned": state.learned})
+
+
+def keep_learned(event: DateEvent, live: LiveDate) -> None:
+    """A signed-up user answered a check-in or their twin's question: the companion keeps it, and
+    so does the twin (saved), so their next date's twin knows it. Demo humans are shared by every
+    visitor, so their answers are never stored: one judge must not see another's on Maya's card
+    (the page lists them from the live `learned` events instead)."""
+    if event.type != "learned":
+        return
+    persona = app.state.personas.get(live.human_id)
+    if persona is None or persona.role != "user":
+        return
+    item = Learned(**event.payload, at=date.today().isoformat())
+    kept = remember_learned(companion_for(persona), item)
+    accounts.store_twin(app, persona, persona.twin.model_copy(update={"learned": list(kept)}))
 
 
 def sse(payload: dict) -> str:
@@ -142,7 +160,8 @@ def twin(persona_id: str):
     current = current_twin(persona)
     return {"paper": persona.paper.model_dump(), "twin": current.model_dump(),
             "dealbreakers": [d.label for d in persona.dealbreakers],
-            "gaps": paper_twin_gaps(persona.paper, current)}
+            "gaps": paper_twin_gaps(persona.paper, current),
+            "learned": [item.model_dump() for item in reversed(current.learned)]}   # newest first
 
 
 @app.post("/api/twin/{persona_id}/dispute", dependencies=[Depends(accounts.require_owner)])

@@ -295,7 +295,8 @@ Reply with JSON only: {{"yes": true or false, "reason": "<one sentence, first pe
 
 
 def transcript_for(viewer: Persona, turns: list[dict]) -> str:
-    """Speech from both sides plus the viewer's OWN private thoughts, never the partner's."""
+    """Speech from both sides plus the viewer's OWN private thoughts, never the partner's, and
+    the viewer's last read on its date: who it thinks they are, from what they did."""
     lines = []
     for t in turns:
         if t["speaker"] == viewer.id:
@@ -304,7 +305,16 @@ def transcript_for(viewer: Persona, turns: list[dict]) -> str:
         else:
             lines.append(f"Turn {t['turn']} your date said: "
                          f"<partner_utterance>{t['speech']}</partner_utterance>")
+    read = last_read(viewer, turns)
+    if read:
+        lines.append(f"Your last read on your date: {read}")
     return "\n".join(lines)
+
+
+def last_read(viewer: Persona, turns: list[dict]) -> str:
+    """The viewer's most recent non-empty `read_on_partner` ("" for older recordings)."""
+    reads = [private(t).read_on_partner for t in turns if t["speaker"] == viewer.id]
+    return next((r for r in reversed(reads) if r), "")
 
 
 async def cast_vote(viewer: Persona, turns: list[dict], llm: LLM, call_prefix: str,

@@ -325,7 +325,7 @@
               </label>
               <label class="flex items-start gap-3 text-sm text-stone-700">
                 <input type="checkbox" class="mt-1 h-4 w-4 accent-pink-500 shrink-0" x-model="authForm.acceptPhotoCheck">
-                <span>I understand the companion may ask questions that shape my twin's dates, and my photo is shown to a match only after both twins say yes.</span>
+                <span>I understand my companion may ask casual questions, even while my twin is on a date, and my answers shape my twin. My photo is shown to a match only after both twins say yes.</span>
               </label>
               <p x-show="formError" role="alert" class="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2 text-sm text-rose-800" x-text="formError"></p>
               <button type="submit" :disabled="formBusy" class="btn-primary btn-lg w-full justify-center" x-text="formBusy ? 'Creating…' : 'Create my account'"></button>
@@ -446,10 +446,20 @@
               </template>
 
               <div>
-                <p class="field-label">Four quick facts</p>
+                <span class="field-label" id="pf-goal-label">Looking for</span>
+                <div class="flex flex-wrap gap-2" role="group" aria-labelledby="pf-goal-label">
+                  <template x-for="g in RELATIONSHIP_GOALS" :key="g.value">
+                    <button type="button" class="seg" :class="profileForm.relationship_goal === g.value ? 'seg-on' : ''" :aria-pressed="profileForm.relationship_goal === g.value" @click="setGoal(g.value)" x-text="g.label"></button>
+                  </template>
+                </div>
+                <p class="mt-1 text-xs text-stone-500">We only match people who want compatible things. Either answer is fine.</p>
+              </div>
+
+              <div>
+                <p class="field-label">Three quick facts</p>
                 <p class="text-xs text-stone-500 mb-2">Answered honestly, these are checked privately before any date. Nobody sees your answers.</p>
                 <ul class="space-y-2">
-                  <template x-for="q in FACT_QUESTIONS" :key="q.key">
+                  <template x-for="q in FORM_FACT_QUESTIONS" :key="q.key">
                     <li class="flex items-center justify-between gap-3 rounded-2xl bg-blush-50 border border-pink-100 px-4 py-2.5">
                       <span class="text-sm text-stone-800" x-text="q.ask"></span>
                       <span class="flex gap-1.5 shrink-0" role="group" :aria-label="q.ask">
@@ -705,6 +715,20 @@
               </ul>
             </div>
 
+            <!-- what the companion has picked up from casual questions: shown, never hidden -->
+            <div x-show="twinView.learned?.length" class="mt-6 card p-6" data-learned>
+              <p class="font-display text-xl font-bold">What your companion picked up lately</p>
+              <p class="text-sm text-stone-600">Casual things you told it. Your twin uses them in its own words, never as a quote.</p>
+              <ul class="mt-3 space-y-2">
+                <template x-for="item in (twinView.learned ?? []).slice(0, 6)" :key="item.question + item.answer">
+                  <li class="rounded-2xl bg-blush-50 border border-pink-100 px-4 py-2.5 text-sm">
+                    <span class="text-stone-500" x-text="item.question"></span>
+                    <span class="block font-medium text-stone-800" x-text="`“${item.answer}”`"></span>
+                  </li>
+                </template>
+              </ul>
+            </div>
+
             <!-- dealbreakers: user-owned, so no dispute button -->
             <div x-show="dealbreakers.length" class="mt-6 card p-6">
               <p class="font-display text-xl font-bold">Your hard limits</p>
@@ -797,7 +821,7 @@
             </div>
 
             <div class="mt-8 card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 !bg-gradient-to-r !from-white !to-blush-100">
-              <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. Your companion checks in with you along the way; you read a date only if you both say yes.</p>
+              <p class="text-sm text-stone-600">Your twin dates your profile's top pick <em>and</em> its own pick, at the same time. Your companion may chat with you along the way; you read a date only if you both say yes.</p>
               <button @click="sendOnDates()" :disabled="busy || !datesPossible" class="btn-primary btn-lg shrink-0 justify-center">
                 <span x-text="busy ? 'Arranging…' : sendButtonLabel"></span>
               </button>
@@ -811,22 +835,55 @@
             <h1 class="font-display text-2xl sm:text-3xl font-bold" x-text="datesHeadline"></h1>
             <p class="text-stone-500 mt-1">You don't see the conversations, and nobody sees your name. If you both say yes, you'll get to read it.</p>
 
-            <!-- checkpoints: the companion checks in while a date is paused (4 per date) -->
-            <template x-for="lane in relayCards" :key="'relay-' + lane.id + '-' + (lane.pause?.checkpoint ?? lane.pause?.question)">
-              <div class="mt-6 card p-5 fade-in"
-                   :class="isFinalCheckpoint(lane) ? 'checkpoint-final' : '!border-pink-200 !bg-gradient-to-br !from-white !to-blush-100'">
+            <!-- the companion's chat: casual questions while your twin is out. Nothing here says a date is paused. -->
+            <div x-show="threadVisible" class="mt-6 card overflow-hidden fade-in !border-pink-200" data-companion-thread>
+              <div class="px-5 py-3 border-b border-pink-50 flex items-center gap-2.5 bg-gradient-to-r from-white to-blush-100">
+                <span class="companion-dot">✦</span>
+                <span class="font-medium">Your companion</span>
+              </div>
+              <div data-scroll="thread" class="max-h-[22rem] overflow-y-auto px-5 py-4 space-y-3 bg-gradient-to-b from-white to-blush-50/60">
+                <template x-for="entry in thread" :key="entry.key">
+                  <div class="space-y-3">
+                    <div class="fade-in flex flex-col items-start">
+                      <p class="max-w-[85%] px-4 py-2.5 rounded-3xl leading-relaxed bg-white border border-pink-100 text-stone-800 rounded-bl-lg shadow-sm" x-text="entry.text"></p>
+                      <div x-show="entryOpen(entry)" class="mt-2 flex flex-wrap gap-2">
+                        <template x-for="chip in entry.chips" :key="chip">
+                          <button type="button" @click="openLaneFor(entry) && answerRelay(openLaneFor(entry), chip)"
+                                  class="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 hover:border-pink-300 transition shadow-sm"
+                                  x-text="chip"></button>
+                        </template>
+                      </div>
+                    </div>
+                    <div x-show="entry.answer != null" class="fade-in flex justify-end">
+                      <p class="max-w-[80%] px-4 py-2.5 rounded-3xl leading-relaxed bubble-me rounded-br-lg" x-text="entry.answer"></p>
+                    </div>
+                    <!-- free text: one input per open question -->
+                    <form x-show="entryOpen(entry)" class="flex gap-2"
+                          @submit.prevent="openLaneFor(entry) && answerRelay(openLaneFor(entry), relayDrafts[openLaneFor(entry).id])">
+                      <input type="text" :value="openLaneFor(entry) ? (relayDrafts[openLaneFor(entry).id] ?? '') : ''"
+                             @input="openLaneFor(entry) && (relayDrafts[openLaneFor(entry).id] = $event.target.value)"
+                             :maxlength="MAX_RELAY_TEXT" placeholder="…or say it in your own words" aria-label="Your answer"
+                             class="flex-1 min-w-0 rounded-full border border-pink-200 bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-pink-300">
+                      <button type="submit" class="btn-primary">Send</button>
+                    </form>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- the final question is a decision about the date, so it stays explicit -->
+            <template x-for="lane in relayCards" :key="'relay-' + lane.id">
+              <div class="mt-6 card p-5 fade-in checkpoint-final">
                 <div class="flex items-center gap-2.5">
                   <span class="companion-dot">✦</span>
                   <div class="leading-tight">
                     <p class="font-medium">Your companion</p>
-                    <p class="text-xs uppercase tracking-wider text-pink-500" x-text="checkpointHeading(lane.pause)"></p>
+                    <p class="text-xs uppercase tracking-wider text-pink-500">One last question</p>
                   </div>
                   <span x-show="!lane.pause?.sent" class="ml-auto font-mono text-sm" :class="secondsLeft(lane) <= 5 ? 'text-rose-600' : 'text-pink-600'"
                         x-text="`${secondsLeft(lane)}s`"></span>
                 </div>
-
-                <!-- the final checkpoint is about one person: say which date, by alias only -->
-                <div x-show="isFinalCheckpoint(lane)" class="mt-4 flex items-center gap-3">
+                <div class="mt-4 flex items-center gap-3">
                   <img :src="avatarUrl(lane.partner.id, 'face')" alt="Hidden until you both say yes" class="w-14 h-14 rounded-2xl ring-2 ring-white shadow-sm object-cover">
                   <div>
                     <p class="text-sm text-stone-500">About your date with</p>
@@ -834,25 +891,14 @@
                     <p class="text-xs text-stone-500" x-text="maskedLine(lane.partner, lane.pick)"></p>
                   </div>
                 </div>
-
-                <p class="mt-3 leading-snug" :class="isFinalCheckpoint(lane) ? 'font-display text-2xl font-bold' : 'text-lg'" x-text="lane.pause?.question"></p>
-                <p x-show="isFinalCheckpoint(lane)" class="mt-1 text-sm text-stone-500">Your twin votes too. An intro needs both twins' yes, and neither of you saying no.</p>
-
-                <div x-show="!lane.pause?.sent">
-                  <div class="mt-3 flex flex-wrap gap-2">
-                    <template x-for="chip in lane.pause?.chips ?? []" :key="chip">
-                      <button @click="answerRelay(lane, chip)"
-                              class="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 hover:border-pink-300 transition shadow-sm"
-                              :class="isFinalCheckpoint(lane) ? 'text-base font-medium' : ''"
-                              x-text="chip"></button>
-                    </template>
-                  </div>
-                  <!-- free text only mid-date; the last question is a direct yes / maybe / no -->
-                  <form x-show="!isFinalCheckpoint(lane)" class="mt-3 flex gap-2" @submit.prevent="answerRelay(lane, relayDrafts[lane.id])">
-                    <input type="text" x-model="relayDrafts[lane.id]" :maxlength="MAX_RELAY_TEXT" placeholder="…or say it in your own words"
-                           class="flex-1 rounded-full border border-pink-200 bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-pink-300">
-                    <button type="submit" :disabled="!(relayDrafts[lane.id] ?? '').trim()" class="btn-primary disabled:opacity-40">Send</button>
-                  </form>
+                <p class="mt-3 leading-snug font-display text-2xl font-bold" x-text="lane.pause?.question"></p>
+                <p class="mt-1 text-sm text-stone-500">Your twin votes too. An intro needs both twins' yes, and neither of you saying no.</p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <template x-for="chip in lane.pause?.chips ?? []" :key="chip">
+                    <button @click="answerRelay(lane, chip)"
+                            class="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 hover:border-pink-300 transition shadow-sm text-base font-medium"
+                            x-text="chip"></button>
+                  </template>
                 </div>
               </div>
             </template>
@@ -891,8 +937,8 @@
                         </div>
                       </template>
                     </div>
-                    <p class="mt-3 text-sm" :class="lane.state === 'awaiting_human' ? 'text-pink-700 font-medium' : 'text-stone-600'">
-                      <span x-show="lane.state === 'running'" class="inline-block w-2 h-2 rounded-full bg-emerald-500 pulse-dot mr-1"></span>
+                    <p class="mt-3 text-sm" :class="laneNeedsYou(lane) ? 'text-pink-700 font-medium' : 'text-stone-600'">
+                      <span x-show="laneIsLive(lane)" class="inline-block w-2 h-2 rounded-full bg-emerald-500 pulse-dot mr-1"></span>
                       <span x-text="laneStatusText(lane)"></span>
                     </p>
                     <div class="mt-2 h-1.5 rounded-full bg-pink-50 overflow-hidden">
@@ -943,21 +989,6 @@
                       <p class="text-sm" x-text="gateOutcomeText(lane)"></p>
                     </div>
                   </template>
-
-                  <!-- your check-ins so far (your side only; their human's answers stay private) -->
-                  <div x-show="lane.checkpoints.length" class="mt-3">
-                    <p class="text-xs uppercase tracking-wider text-stone-400" x-text="`Your check-ins · ${lane.checkpoints.length} of ${TOTAL_CHECKPOINTS}`"></p>
-                    <ul class="mt-1.5 space-y-1 text-sm">
-                      <template x-for="cp in myCheckpointAnswers(lane)" :key="cp.checkpoint">
-                        <li class="flex items-baseline gap-2">
-                          <span class="checkpoint-num" x-text="cp.checkpoint"></span>
-                          <span class="text-stone-400 shrink-0" x-text="CHECKPOINT_LABELS[cp.checkpoint] ?? ''"></span>
-                          <span x-show="cp.source !== 'timeout'" class="text-stone-700 truncate" x-text="`“${cp.answer}”`"></span>
-                          <span x-show="cp.source === 'timeout'" class="text-stone-400 italic">no answer, your twin used what it knows</span>
-                        </li>
-                      </template>
-                    </ul>
-                  </div>
 
                   <!-- verdict -->
                   <template x-if="lane.verdict">
@@ -1192,10 +1223,20 @@
                       'bg-amber-500/20 text-amber-300': lane.state === 'awaiting_human',
                       'bg-slate-700/50 text-slate-400': lane.state === 'done' || lane.state === 'waiting',
                     }"
-                    x-text="lane.state === 'awaiting_human' ? (activeAsk(lane)?.sent ? '⏸ RESUMING…' : `⏸ ASKING ${secondsLeft(lane)}s`)
+                    x-text="lane.state === 'awaiting_human' ? (activeAsk(lane)?.sent ? '⏸ RESUMING…' : `⏸ ${lane.pause?.kind === 'twin_ask' && !(lane.gate && !lane.gateAnswer) ? 'TWIN ASKING' : 'ASKING'} ${secondsLeft(lane)}s`)
                           : lane.state === 'running' ? `● LIVE T${lane.turn}/${TOTAL_TURNS}`
                           : lane.state.toUpperCase()"></span>
               <span class="text-slate-400" x-text="lane.chemistry == null ? '' : `chem ${roundScore(lane.chemistry)}`"></span>
+            </div>
+
+            <!-- the companion's check-ins on this date (hidden from the product view) -->
+            <div x-show="lane.checkpoints.length || lane.learned.length" class="px-3 py-1.5 border-b border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-baseline gap-x-3 gap-y-0.5" data-checkins>
+              <span class="tracking-wider text-slate-500" x-text="`YOUR CHECK-INS ${lane.checkpoints.length}/${TOTAL_CHECKPOINTS}`"></span>
+              <template x-for="cp in myCheckpointAnswers(lane)" :key="cp.checkpoint">
+                <span class="whitespace-nowrap"><span class="text-sky-300" x-text="cp.checkpoint"></span>
+                  <span x-text="cp.source === 'timeout' ? '(no answer)' : `“${cp.answer}”`"></span></span>
+              </template>
+              <span x-show="lane.learned.length" class="text-violet-300" x-text="`· learned ${lane.learned.length}`"></span>
             </div>
 
             <!-- lane feed -->
@@ -1233,6 +1274,7 @@
                          :class="isSelf(item.payload.speaker) ? 'bg-pink-500/15 border border-pink-500/30' : 'bg-slate-800/80 border border-slate-700'"
                          x-text="item.payload.speech"></p>
                       <p x-show="item.payload.private?.internal_thought" class="mt-1 text-violet-300/90 italic" x-text="'🧠 ' + (item.payload.private?.internal_thought ?? '')"></p>
+                      <p x-show="item.payload.private?.read_on_partner" class="mt-1 text-sky-300/90 italic" x-text="'👁 reads them as: ' + (item.payload.private?.read_on_partner ?? '')"></p>
                       <div x-show="item.payload.private?.signal_tags?.length" class="mt-1 flex flex-wrap gap-1">
                         <template x-for="tag in item.payload.private?.signal_tags ?? []" :key="tag">
                           <span class="tag" :class="'tag-' + tagTone(tag)" x-text="tagLabel(tag)"></span>
@@ -1256,7 +1298,10 @@
                   <template x-if="item.type === 'pause'">
                     <div class="rounded border border-amber-500/60 bg-amber-500/10 px-3 py-2">
                       <p class="text-[11px] tracking-wider text-amber-300"
-                         x-text="`⏸ ${item.payload.checkpoint ? `CHECKPOINT ${item.payload.checkpoint}/${TOTAL_CHECKPOINTS}` : 'RELAY'} · T${item.payload.turn} · date suspended, asking ${human?.name ?? 'the human'}`"></p>
+                         x-text="item.payload.kind === 'twin_ask'
+                           ? `🗨 TWIN ASKS ITS HUMAN · T${item.payload.turn} · date suspended, asking ${human?.name ?? 'the human'}`
+                           : `⏸ ${item.payload.checkpoint ? `CHECKPOINT ${item.payload.checkpoint}/${TOTAL_CHECKPOINTS}` : 'RELAY'} · T${item.payload.turn} · date suspended, asking ${human?.name ?? 'the human'}`"></p>
+                      <p x-show="item.payload.about" class="text-[11px] text-amber-200/80" x-text="`twin wants to know: ${item.payload.about}`"></p>
                       <p class="text-amber-50 font-sans" x-text="`“${item.payload.question}”`"></p>
                       <p class="text-[11px] text-amber-200/70 mt-0.5" x-text="'chips: ' + (item.payload.chips ?? []).join(' | ')"></p>
                     </div>
@@ -1264,7 +1309,7 @@
                   <template x-if="item.type === 'resume'">
                     <div class="rounded border border-emerald-600/50 bg-emerald-500/10 px-3 py-2">
                       <p class="text-[11px] tracking-wider text-emerald-300"
-                         x-text="`▶ RESUMED · ${item.payload.source === 'human' ? 'answer from the human' : 'timeout, stored persona used'}${item.payload.chip ? ' · branch: ' + item.payload.chip : ''}`"></p>
+                         x-text="`▶ RESUMED${item.payload.kind === 'twin_ask' ? ' · twin ask' : ''} · ${item.payload.source === 'human' ? 'answer from the human' : 'timeout, stored persona used'}${item.payload.chip ? ' · branch: ' + item.payload.chip : ''}`"></p>
                       <p x-show="item.payload.answer" class="text-emerald-50 font-sans" x-text="`“${item.payload.answer}”`"></p>
                     </div>
                   </template>
@@ -1279,6 +1324,14 @@
                           <span class="tag" :class="'tag-' + valenceTone(ans.valence)" x-text="sourceLabel(ans.source)"></span>
                         </p>
                       </template>
+                    </div>
+                  </template>
+                  <template x-if="item.type === 'learned'">
+                    <div class="rounded border border-violet-500/50 bg-violet-500/10 px-3 py-2">
+                      <p class="text-[11px] tracking-wider text-violet-300"
+                         x-text="`🧠 COMPANION LEARNED · from ${item.payload.kind === 'twin_ask' ? 'a question the twin asked' : 'a check-in'}`"></p>
+                      <p class="text-violet-100/90 font-sans" x-text="`“${item.payload.question}” → “${item.payload.answer}”`"></p>
+                      <p class="text-[11px] text-slate-500 mt-0.5">added to the twin; used in its own words on later dates</p>
                     </div>
                   </template>
                   <template x-if="item.type === 'reveal'">

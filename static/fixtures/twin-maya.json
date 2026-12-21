@@ -70,5 +70,19 @@
   "dealbreakers": [
     "Smoking",
     "Not wanting anything long-term"
+  ],
+  "learned": [
+    {
+      "question": "If a job came up in another country, would you actually go?",
+      "answer": "Maybe, if it's right",
+      "kind": "twin_ask",
+      "at": "2026-12-19T20:10:00Z"
+    },
+    {
+      "question": "A café gets your order completely wrong. Gut reaction?",
+      "answer": "Ask them to remake it",
+      "kind": "checkpoint",
+      "at": "2026-12-19T20:05:00Z"
+    }
   ]
 }

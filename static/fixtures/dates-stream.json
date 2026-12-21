@@ -179,7 +179,7 @@
     "payload": {
       "turn": 3,
       "checkpoint": 1,
-      "question": "Random one, no wrong answers: a café gets your order completely wrong. Gut reaction?",
+      "question": "Random one, no wrong answers: a caf\u00e9 gets your order completely wrong. Gut reaction?",
       "chips": [
         "Ask them to remake it",
         "Drink it anyway",
@@ -194,7 +194,7 @@
     "payload": {
       "turn": 3,
       "checkpoint": 1,
-      "question": "Random one, no wrong answers: a café gets your order completely wrong. Gut reaction?",
+      "question": "Random one, no wrong answers: a caf\u00e9 gets your order completely wrong. Gut reaction?",
       "chips": [
         "Ask them to remake it",
         "Drink it anyway",
@@ -209,7 +209,7 @@
     "payload": {
       "checkpoint": 1,
       "turn": 3,
-      "question": "Random one, no wrong answers: a café gets your order completely wrong. Gut reaction?",
+      "question": "Random one, no wrong answers: a caf\u00e9 gets your order completely wrong. Gut reaction?",
       "answers": [
         {
           "side": "a",
@@ -236,7 +236,7 @@
     "payload": {
       "checkpoint": 1,
       "turn": 3,
-      "question": "Random one, no wrong answers: a café gets your order completely wrong. Gut reaction?",
+      "question": "Random one, no wrong answers: a caf\u00e9 gets your order completely wrong. Gut reaction?",
       "answers": [
         {
           "side": "a",
@@ -271,7 +271,8 @@
         "speech": "Okay, these are not our drinks. I'm flagging the waiter before the oat milk gets ideas.",
         "signal_tags": [],
         "vibe_delta": -0.1,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Jokes it off. Easygoing, or just avoiding the problem?"
       }
     }
   },
@@ -289,7 +290,8 @@
         "speech": "These aren't ours. I ordered an espresso, and that is very much a latte.",
         "signal_tags": [],
         "vibe_delta": -0.05,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Gets things fixed fast, doesn't make a fuss."
       }
     }
   },
@@ -388,7 +390,8 @@
           "PACING_CLASH"
         ],
         "vibe_delta": -0.1,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Fun, but seems to skip past the plan."
       }
     }
   },
@@ -408,7 +411,8 @@
           "VALUES_ALIGN"
         ],
         "vibe_delta": 0.3,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Warm, a bit guarded; plans ahead like me."
       }
     }
   },
@@ -418,7 +422,7 @@
     "payload": {
       "turn": 7,
       "kind": "scene_change",
-      "text": "They leave the café for a walk along the river."
+      "text": "They leave the caf\u00e9 for a walk along the river."
     }
   },
   {
@@ -427,7 +431,7 @@
     "payload": {
       "turn": 7,
       "kind": "scene_change",
-      "text": "They leave the café for a walk along the river."
+      "text": "They leave the caf\u00e9 for a walk along the river."
     }
   },
   {
@@ -595,11 +599,11 @@
       "turn": 8,
       "speaker": "m-b27d5f13",
       "speaker_name": "Match C",
-      "speech": "I checked the forecast earlier. There's a bookshop with a café one street closer. I had a rain plan.",
+      "speech": "I checked the forecast earlier. There's a bookshop with a caf\u00e9 one street closer. I had a rain plan.",
       "chemistry": 78,
       "private": {
         "internal_thought": "She plans too. We can just pick the better plan.",
-        "speech": "I checked the forecast earlier. There's a bookshop with a café one street closer. I had a rain plan.",
+        "speech": "I checked the forecast earlier. There's a bookshop with a caf\u00e9 one street closer. I had a rain plan.",
         "signal_tags": [
           "REPAIR_ATTEMPT"
         ],
@@ -624,7 +628,8 @@
           "VALUES_CLASH"
         ],
         "vibe_delta": -0.3,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Laughs at the rain. I'm not sure they get that I'm stressed."
       }
     }
   },
@@ -645,7 +650,8 @@
           "VALUES_ALIGN"
         ],
         "vibe_delta": 0.4,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Quietly takes charge when the plan breaks."
       }
     }
   },
@@ -710,6 +716,32 @@
     }
   },
   {
+    "type": "pause",
+    "date_id": "maya-e41b6d0a93",
+    "payload": {
+      "kind": "twin_ask",
+      "turn": 10,
+      "question": "Totally random: if a job came up in another country, would you actually go?",
+      "chips": [
+        "Yes, in a heartbeat",
+        "Maybe, if it's right",
+        "Not really, I'm settled"
+      ],
+      "deadline_s": 20,
+      "about": "whether Maya would move abroad",
+      "checkpoint": null
+    }
+  },
+  {
+    "type": "learned",
+    "date_id": "maya-e41b6d0a93",
+    "payload": {
+      "question": "If a job came up in another country, would you actually go?",
+      "answer": "Maybe, if it's right",
+      "kind": "twin_ask"
+    }
+  },
+  {
     "type": "turn",
     "date_id": "maya-7f3a9c21d0",
     "payload": {
@@ -763,7 +795,8 @@
         "speech": "Backup plans are for people who don't trust the universe. The map's optional.",
         "signal_tags": [],
         "vibe_delta": 0.0,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Light on everything; hard to read what's underneath."
       }
     }
   },
@@ -784,7 +817,8 @@
           "SHARED_LAUGH"
         ],
         "vibe_delta": 0.3,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Opens up once it feels safe."
       }
     }
   },
@@ -1026,7 +1060,8 @@
           "DISCLOSED"
         ],
         "vibe_delta": 0.3,
-        "dealbreaker_touched": null
+        "dealbreaker_touched": null,
+        "read_on_partner": "Honest, doesn't dress things up."
       }
     }
   },
@@ -1344,7 +1379,7 @@
       ],
       "deadline_s": 45,
       "photo_url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%20100%20100%27%3E%3Cdefs%3E%3ClinearGradient%20id=%27g%27%20x1=%270%27%20y1=%270%27%20x2=%271%27%20y2=%271%27%3E%3Cstop%20offset=%270%27%20stop-color=%27%23ffe3d3%27/%3E%3Cstop%20offset=%271%27%20stop-color=%27%23ffc2a8%27/%3E%3C/linearGradient%3E%3Cfilter%20id=%27b%27%3E%3CfeGaussianBlur%20stdDeviation=%274.5%27/%3E%3C/filter%3E%3C/defs%3E%3Crect%20width=%27100%27%20height=%27100%27%20fill=%27url%28%23g%29%27/%3E%3Cg%20filter=%27url%28%23b%29%27%20fill=%27%23fff%27%20opacity=%27.78%27%3E%3Cellipse%20cx=%2750%27%20cy=%2745%27%20rx=%2715%27%20ry=%2717%27/%3E%3Cpath%20d=%27M18%20100C18%2080%2033%2071%2050%2071C67%2071%2082%2080%2082%20100Z%27/%3E%3C/g%3E%3Cpath%20d=%27M50%2033L53.2%2042.8L63%2046L53.2%2049.2L50%2059L46.8%2049.2L37%2046L46.8%2042.8Z%27%20fill=%27%23ec4899%27%20opacity=%27.9%27/%3E%3C/svg%3E",
-      "summary": "On paper a free spirit and a homebody. On the date, two planners: Match C fixed the café mix-up before Maya's twin had to ask, and the quiet scene went deeper.",
+      "summary": "On paper a free spirit and a homebody. On the date, two planners: Match C fixed the caf\u00e9 mix-up before Maya's twin had to ask, and the quiet scene went deeper.",
       "chemistry": 88,
       "paper_score": 59,
       "your_twin_reason": "He fixed the problem before I asked, and when I admitted the profile thing he asked why instead of teasing. It felt like being on a team."
@@ -1380,7 +1415,7 @@
       "paper_score": 59,
       "chemistry_score": 88,
       "clash_type": null,
-      "summary": "On paper a free spirit and a homebody. On the date, two planners: Match C fixed the café mix-up before Maya's twin had to ask, and the quiet scene went deeper.",
+      "summary": "On paper a free spirit and a homebody. On the date, two planners: Match C fixed the caf\u00e9 mix-up before Maya's twin had to ask, and the quiet scene went deeper.",
       "evidence": [
         {
           "turn": 4,

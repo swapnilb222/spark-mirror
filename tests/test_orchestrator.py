@@ -169,8 +169,10 @@ def test_checkpoint_event_shape(evaluator):
         assert answer["answer"] == MIXUP.chips[answer["chip"]]
         assert answer["valence"] == MIXUP.valences[answer["chip"]]
     pause = of_type(events, "pause")[0]
-    assert set(pause) == {"turn", "question", "chips", "deadline_s", "checkpoint"}
-    assert set(of_type(events, "resume")[0]) == {"turn", "answer", "source", "chip", "checkpoint"}
+    assert set(pause) == {"kind", "turn", "question", "chips", "deadline_s", "checkpoint"}
+    assert pause["kind"] == "checkpoint"
+    assert set(of_type(events, "resume")[0]) == {"kind", "turn", "answer", "source", "chip",
+                                                 "checkpoint"}
 
 
 def test_final_checkpoint_is_direct_with_the_contract_chips(evaluator):
@@ -241,8 +243,8 @@ def test_free_text_answer_maps_to_a_chip_and_reaches_only_the_asking_twin(evalua
     llm = FakeLLM()
     _, events = date("maya", "leo", llm, answering("honestly I'd just send it back"))
     resume = of_type(events, "resume")[0]
-    assert resume == {"turn": 3, "answer": "honestly I'd just send it back", "source": "human",
-                      "chip": 0, "checkpoint": 1}
+    assert resume == {"kind": "checkpoint", "turn": 3, "answer": "honestly I'd just send it back",
+                      "source": "human", "chip": 0, "checkpoint": 1}
     assert "send it back" in prompt_of(llm, "turn-03/maya")
     leo_prompts = str([c["messages"] for c in llm.calls if c["call_id"].endswith("/leo")])
     assert "send it back" not in leo_prompts
@@ -254,14 +256,15 @@ def test_persona_answers_never_become_notes(evaluator):
     llm = FakeLLM()
     _, events = date("dev", "zara", llm, answering("", source="timeout"))
     assert of_type(events, "checkpoint")[0]["answers"][1]["answer"] == "Ask them to fix it, politely"
-    assert "private_note" not in str([c["messages"] for c in llm.calls])
+    assert "Your companion just asked" not in str([c["messages"] for c in llm.calls])
 
 
 def test_timeout_falls_back_to_the_twins_own_stress_response(evaluator):
     llm = FakeLLM()
     _, events = date("maya", "leo", llm, answering("", source="timeout"))
     # Maya's twin "needs a plan" -> she would ask them to fix it.
-    assert of_type(events, "resume")[0] == {"turn": 3, "answer": "Ask them to fix it, politely",
+    assert of_type(events, "resume")[0] == {"kind": "checkpoint", "turn": 3,
+                                            "answer": "Ask them to fix it, politely",
                                             "source": "timeout", "chip": 0, "checkpoint": 1}
     assert "private_note" not in str(llm.calls[2]["messages"])
 
@@ -534,25 +537,30 @@ def test_c1_still_pauses_at_the_mix_up_with_the_same_chips(evaluator):
 # ---------------------------------------------------------------- prompt size (Groq free tier)
 
 class LongWindedLLM(FakeLLM):
-    """Realistic, slightly long replies (a ~290-char line and a ~120-char thought every turn)."""
+    """Realistic, slightly long replies (a ~290-char line, a ~120-char thought and a ~110-char
+    read on the partner every turn)."""
     SPEECH = ("Honestly that sounds lovely, and it reminds me of the summer I spent fixing up my "
               "grandmother's balcony garden, which mostly meant arguing with tomatoes. What was "
               "the best part of it for you, though? I always want the small details more than "
               "the big picture.")
     THOUGHT = ("They seem genuinely warm and I like that they asked a real question; I'm a little "
                "nervous but it's going well so far.")
+    READ = ("Warm and curious, asks real follow-ups, but hasn't said what they actually want "
+            "yet; maybe guarded underneath.")
 
     async def complete_json(self, *, call_id, system, messages, schema, **kwargs):
         from app.llm import describe_schema
         size = len(system) + len(describe_schema(schema)) + sum(len(m["content"]) for m in messages)
         self.calls.append({"call_id": call_id, "size": size, "messages": messages})
-        return schema(internal_thought=self.THOUGHT, speech=self.SPEECH,
+        return schema(internal_thought=self.THOUGHT, speech=self.SPEECH, read_on_partner=self.READ,
                       signal_tags=["FELT_UNDERSTOOD", "DISCLOSED"], vibe_delta=0.2)
 
 
 # Before the redesign the turn-12 prompt was ~9.3k chars (maya-leo); an 18-turn date may cost at
-# most 1.3x that per call, or two concurrent dates overrun 8000 tokens a minute.
-PROMPT_BUDGET_CHARS = int(1.3 * 9300)
+# most ~1.3x that per call, or two concurrent dates overrun 8000 tokens a minute. 1.33x since
+# every reply also carries a ~110-char read on the partner (the twin's history keeps its last
+# few); the spoken-talk rules make real lines much shorter than this test's 290 chars.
+PROMPT_BUDGET_CHARS = int(1.33 * 9300)
 
 
 def test_every_turn_prompt_stays_inside_the_token_budget(evaluator):

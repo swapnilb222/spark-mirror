@@ -9,6 +9,10 @@ café 1-6 (mix-up at 3), a walk 7-12 (rain at 7), somewhere quiet 13-18 (a deepe
 -> four checkpoints where BOTH humans answer (c1-c3 before turns 3, 7 and 13 steer their twins;
 c4 after the goodbye feeds the decision) -> votes + verdict from the evaluator.
 
+Between checkpoints, A's twin may also ask its own human a casual question when the date raises
+something its record doesn't cover (at most two per date, see `ask_open`). Each answered
+check-in or ask becomes a `learned` event, which the app keeps on the human's companion and twin.
+
 Why both humans: the twins are only a model of their people, and each person's own perception
 is the strongest predictor of how a relationship goes (Joel et al. 2020, docs/research.md §2.1).
 A's human answers through `ask_human` (pause/resume); B is a seeded match with no human present,
@@ -19,19 +23,22 @@ import asyncio
 import contextlib
 import importlib
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, NamedTuple
 
 from app.guardrails import check_speech
 from app.handshake import run_handshake
 from app.llm import LLM, LLMError
+from app.models import AskHuman as HumanQuestion
 from app.models import DateEvent, DirectorEvent, Persona, TurnOutput, Verdict
 from app.photo_gate import GATE_DEADLINE_S, apply_gate, gate_payload, human_record, is_met, persona_record
 from app.prompts import (
-    DATE_TURNS, DIRECTOR_SCRIPT, EXCHANGE_TAGS, FINAL_CHECKPOINT, RECEIVER_TAGS, SCENES,
-    Checkpoint, checkpoint_before, chip_for_answer, chip_for_persona, director_events, earlier,
-    follow_up, friction_memo, opening_scene, partner_utterance, relay_guidance, scene,
-    scene_memory, scene_of, shorten, stage_hint, turn_note, twin_system_prompt,
+    CHECKPOINTS, DATE_TURNS, DIRECTOR_SCRIPT, EXCHANGE_TAGS, FINAL_CHECKPOINT, RECEIVER_TAGS,
+    SCENES, Checkpoint, ask_answer_note, ask_chip_for_answer, ask_invite, ask_memo,
+    checkpoint_before, chip_for_answer, chip_for_persona, director_events, earlier, follow_up,
+    friction_memo, opening_scene, partner_utterance, relay_guidance, scene, scene_memory,
+    scene_of, shorten, stage_hint, turn_note, twin_system_prompt,
 )
 
 log = logging.getLogger(__name__)
@@ -46,6 +53,16 @@ RELAY_TIMEOUT_S = 20.0
 # Last-resort guard against a callback that never returns. It must outlast ask_human's own
 # abandoned-tab guard (120 s in app/dates.py), or it would cut real answers short.
 RELAY_SAFETY_MARGIN_S = 150.0
+
+# When A's twin may ask its human (see `DateRun.ask_open`). Not in the opening (nothing to be
+# unsure about yet), not in the goodbye, at most two per date, and never right next to another
+# pause: a human answering question after question would feel the machinery behind the chat.
+MAX_ASKS = 2
+ASK_FIRST_TURN, ASK_LAST_TURN = 3, 16
+ASK_SPACING = 2          # an ask needs more than this many turns between it and any other pause
+# Cheap code check on top of the prompt: a question that names the partner or the date would
+# tell the human what is going on in the background.
+_GIVES_AWAY = re.compile(r"\b(twin|tonight|your date|this date|the date|on a date)\b", re.IGNORECASE)
 
 
 def _evaluator():
@@ -101,7 +118,10 @@ class TwinSeat:
         return sent
 
     def remember(self, output: TurnOutput) -> None:
-        self.messages.append({"role": "assistant", "content": output.model_dump_json()})
+        # Null fields (no ask, no dealbreaker) are left out: they would only add characters to
+        # every later prompt of this scene.
+        self.messages.append({"role": "assistant",
+                              "content": output.model_dump_json(exclude_none=True)})
         self.notes.append(f"You said: \"{shorten(output.speech, 100)}\" (you thought: "
                           f"{shorten(output.internal_thought)})")
 
@@ -127,15 +147,19 @@ class DateRun:
             a.id: TwinSeat(a, twin_system_prompt(a, partner_name=b.name)),
             b.id: TwinSeat(b, twin_system_prompt(b, partner_name=a.name)),
         }
-        self.branch = ""                      # A's chip at each steering checkpoint, e.g. "201"
+        # A's chip at each steering checkpoint and each honoured twin ask, in order, e.g. "201"
+        self.branch = ""
         self.turns: list[dict] = []           # [{turn, speaker, speech, private: TurnOutput}]
         self.checkpoints: list[dict] = []     # the `checkpoint` event payloads, in order
+        self.asks: list[int] = []             # turns after which A's twin asked its human
 
     # ------------------------------------------------------------ ids and events
 
     def call_prefix(self) -> str:
         """`maya-leo` before c1, then `maya-leo/b0`, `maya-leo/b02`, `maya-leo/b021`: each path
-        through the checkpoints records separately (one digit per answered checkpoint)."""
+        through the checkpoints records separately (one digit per answered checkpoint, and one
+        per honoured twin ask, in the order they happen: an ask after turn 9 makes `b021` out of
+        `b02` before c3 adds its digit)."""
         pair = f"{self.a.id}-{self.b.id}"
         return f"{pair}/b{self.branch}" if self.branch else pair
 
@@ -169,7 +193,9 @@ class DateRun:
             checkpoint = checkpoint_before(turn)
             if checkpoint:
                 await self.checkpoint(checkpoint, turn)
-            await self.take_turn(turn, speaker, listener)
+            output = await self.take_turn(turn, speaker, listener)
+            if output.ask_human:
+                await self.twin_ask(turn, output.ask_human)
 
         if self.max_turns < DATE_TURNS:       # a partial tuning run: no votes, no verdict
             await self.set_status("done", reason=f"Stopped after turn {self.max_turns}")
@@ -195,13 +221,16 @@ class DateRun:
 
     async def checkpoint(self, cp: Checkpoint, turn: int) -> None:
         """Pause for A's human, answer for B from its persona, steer both, report both."""
-        await self.send("pause", {"turn": turn, "question": cp.question, "chips": list(cp.chips),
-                                  "deadline_s": RELAY_TIMEOUT_S, "checkpoint": cp.number})
+        await self.send("pause", {"kind": "checkpoint", "turn": turn, "question": cp.question,
+                                  "chips": list(cp.chips), "deadline_s": RELAY_TIMEOUT_S,
+                                  "checkpoint": cp.number})
         await self.set_status("awaiting_human")
         a_answer = await self.user_answer(cp)
-        await self.send("resume", {"turn": turn, "answer": a_answer["answer"],
-                                   "source": a_answer["source"], "chip": a_answer["chip"],
-                                   "checkpoint": cp.number})
+        await self.send("resume", {"kind": "checkpoint", "turn": turn,
+                                   "answer": a_answer["answer"], "source": a_answer["source"],
+                                   "chip": a_answer["chip"], "checkpoint": cp.number})
+        if cp.steers and a_answer["source"] == "human":    # c4 is a verdict on them, not about you
+            await self.learned(cp.question, a_answer["answer"], "checkpoint")
         await self.set_status("running")
         b_answer = self.partner_answer(cp)
 
@@ -264,21 +293,80 @@ class DateRun:
             log.warning("%s of %s got no answer", what, self.date_id, exc_info=True)
             return "", "timeout"
 
+    async def learned(self, question: str, answer: str, kind: str) -> None:
+        """The human told their companion something: the app keeps it (app/main.py)."""
+        await self.send("learned", {"question": question, "answer": answer, "kind": kind})
+
+    # ------------------------------------------------------------ A's twin asks its own human
+
+    def ask_open(self, turn: int) -> bool:
+        """Whether an ask after `turn` would be honoured. Pauses are placed by how many turns
+        have been spoken when they happen: c1-c3 before turns 3, 7 and 13 (after 2, 6, 12), c4
+        after 18, an ask after its own turn. With A on odd turns this leaves turns 9 and 15."""
+        if not ASK_FIRST_TURN <= turn <= ASK_LAST_TURN or len(self.asks) >= MAX_ASKS:
+            return False
+        pauses = [cp.turn - 1 if cp.steers else cp.turn for cp in CHECKPOINTS] + self.asks
+        return all(abs(turn - at) > ASK_SPACING for at in pauses)
+
+    def usable_ask(self, ask: HumanQuestion | None, speaker: Persona,
+                   turn: int) -> HumanQuestion | None:
+        """Only A has a human to ask (B is a seeded match), and only when the rules allow."""
+        if ask is None or speaker.id != self.a.id or not self.ask_open(turn):
+            return None
+        text = ask.question
+        if _GIVES_AWAY.search(text) or re.search(rf"\b{re.escape(self.b.name)}\b", text, re.I):
+            log.info("dropped a twin ask that gave the date away: %r", text)
+            return None
+        return ask
+
+    async def twin_ask(self, turn: int, ask: HumanQuestion) -> None:
+        """Pause for A's human like a checkpoint; the answer adds a branch digit and reaches only
+        A's twin, as a private note before its next turn."""
+        await self.send("pause", {"kind": "twin_ask", "turn": turn, "question": ask.question,
+                                  "chips": list(ask.chips), "deadline_s": RELAY_TIMEOUT_S,
+                                  "about": ask.about, "checkpoint": None})
+        await self.set_status("awaiting_human")
+        answer, source = await self.ask_relay(ask.question, list(ask.chips), RELAY_TIMEOUT_S,
+                                              f"twin ask after turn {turn}")
+        answer = answer.strip()
+        if source == "human" and answer:
+            chip = ask_chip_for_answer(ask.chips, answer)
+            chip = 0 if chip is None else chip      # no overlap: the twin's own best guess
+        else:
+            answer, source, chip = "", "timeout", 0
+        await self.send("resume", {"kind": "twin_ask", "turn": turn, "answer": answer,
+                                   "source": source, "chip": chip, "checkpoint": None})
+        if source == "human":
+            await self.learned(ask.question, answer, "twin_ask")
+        await self.set_status("running")
+
+        self.asks.append(turn)
+        self.branch += str(chip)
+        seat = self.seats[self.a.id]
+        seat.hear(ask_answer_note(self.a, ask.question, answer))
+        if answer:
+            seat.note(ask_memo(self.a, ask.question, answer))
+
     # ------------------------------------------------------------ turns
 
-    async def take_turn(self, turn: int, speaker: Persona, listener: Persona) -> None:
+    async def take_turn(self, turn: int, speaker: Persona, listener: Persona) -> TurnOutput:
         seat = self.seats[speaker.id]
         beat = follow_up(turn)
         if beat:
             seat.hear(beat)
         seat.hear(turn_note(turn))
+        hint = stage_hint(turn)
+        if speaker.id == self.a.id and self.ask_open(turn):
+            hint = f"{hint}\n{ask_invite(speaker)}"
         raw = await self.llm.complete_json(call_id=self.call_id(turn, speaker), system=seat.system,
-                                           messages=seat.next_messages(stage_hint(turn)),
-                                           schema=TurnOutput)
+                                           messages=seat.next_messages(hint), schema=TurnOutput)
 
         speech, hits = check_speech(speaker, raw)
+        # An ask that won't be honoured is dropped here, so the curtain never shows a question
+        # nobody was asked.
         output = raw.model_copy(update={"speech": speech or "...",
-                                        "signal_tags": self.plausible_tags(raw, listener, turn)})
+                                        "signal_tags": self.plausible_tags(raw, listener, turn),
+                                        "ask_human": self.usable_ask(raw.ask_human, speaker, turn)})
         seat.remember(output)                       # the twin remembers what was actually said
         self.seats[listener.id].hear_partner(output.speech)
 
@@ -290,6 +378,7 @@ class DateRun:
         await self.send("turn", {"turn": turn, "speaker": speaker.id,
                                  "speaker_name": speaker.name, "speech": output.speech,
                                  "private": output.model_dump(), "chemistry": chemistry})
+        return output
 
     def plausible_tags(self, output: TurnOutput, partner: Persona, turn: int) -> list:
         """Drop tags the twin could not honestly emit yet (docs/research.md §3b emitter rule).

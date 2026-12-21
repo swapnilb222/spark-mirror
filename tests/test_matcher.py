@@ -180,3 +180,32 @@ def test_single_eligible_candidate_gets_both_picks():
 def test_no_eligible_candidates_raises():
     with pytest.raises(ValueError):
         pick_dates([candidate("x", 99, None, "blocked_handshake")])
+
+
+# ---------------------------------------------------------------- relationship goals
+
+@pytest.mark.parametrize("a_goal,b_goal,ok", [
+    ("long_term", "long_term", True), ("short_term", "short_term", True),
+    ("long_term", "short_term", False), ("short_term", "long_term", False),
+    ("open", "long_term", True), ("open", "short_term", True), ("open", "open", True),
+])
+def test_long_term_and_short_term_are_never_matched(cast, a_goal, b_goal, ok):
+    from app.matcher import goals_compatible
+    a = cast["dev"].model_copy(update={"relationship_goal": a_goal})
+    b = cast["clara"].model_copy(update={"relationship_goal": b_goal})
+    assert goals_compatible(a, b) is ok
+
+
+def test_a_goal_mismatch_is_filtered_like_a_preference(cast):
+    dev = cast["dev"].model_copy(update={"relationship_goal": "short_term"})
+    c = {x.persona_id: x for x in rank_matches(dev, list(cast.values()))}
+    assert c["clara"].status == "filtered_preferences"
+    assert c["clara"].reason == "Looking for different things"
+
+
+def test_goal_defaults_from_the_long_term_fact_and_keeps_it_in_step(cast):
+    assert cast["maya"].relationship_goal == "long_term"
+    open_minded = Persona(**{**cast["leo"].model_dump(), "relationship_goal": "open"})
+    short = Persona(**{**cast["leo"].model_dump(), "relationship_goal": "short_term"})
+    assert open_minded.facts["wants_long_term"] is True
+    assert short.facts["wants_long_term"] is False

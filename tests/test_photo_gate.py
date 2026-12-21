@@ -296,8 +296,9 @@ def test_hub_tracks_the_gate_state_from_the_events(client):
 
 def test_cli_takes_a_fifth_answer_for_the_gate():
     assert parse_answers("0,0,0,0,1") == ["0", "0", "0", "0", "1"]
+    assert parse_answers("0,0,0,0,1,2,auto")[5:] == ["2", "auto"]     # 6th+: the twin's asks
     with pytest.raises(Exception):
-        parse_answers("0,0,0,0,0,0")
+        parse_answers("0,0,0,0,0,0,0,0")
 
 
 def test_cli_gate_answers():

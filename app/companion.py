@@ -21,7 +21,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 
 from app.llm import LLM, LLMError
-from app.models import Dealbreaker, Paper, Persona, Trait, Twin
+from app.models import MAX_LEARNED, Dealbreaker, Learned, Paper, Persona, Trait, Twin
 
 ONBOARDING_DIR = Path(__file__).resolve().parent.parent / "data" / "onboarding"
 
@@ -155,6 +155,9 @@ class CompanionState(BaseModel):
     dealbreakers_asked_at: int | None = None  # exchange index of the direct question
     retest_queue: list[str] = []             # disputed traits waiting for a natural re-test
     retest_asking: str | None = None         # the trait the last companion reply probed
+    # What the human told the companion while their twin was on a date (check-ins and the twin's
+    # own questions), oldest first. Kept on the twin too, so later dates can use it.
+    learned: list[Learned] = []
 
 
 class CompanionReply(BaseModel):
@@ -186,7 +189,14 @@ def state_from_persona(persona: Persona) -> CompanionState:
     ] or state.history
     state.exchanges = sum(1 for m in state.history if m["role"] == "user")
     state.dealbreakers_asked_at = 0 if state.dealbreakers else None
+    state.learned = [item.model_copy() for item in persona.twin.learned]
     return state
+
+
+def remember_learned(state: CompanionState, item: Learned) -> list[Learned]:
+    """Keep one more thing the human said, and only the most recent MAX_LEARNED; returns them."""
+    state.learned = [*state.learned, item][-MAX_LEARNED:]
+    return state.learned
 
 
 # ---------------------------------------------------------------- what the LLM returns
@@ -618,6 +628,7 @@ def twin_from_traits(state: CompanionState) -> Twin:
         voice_anchors=_voice_anchors(state),
         private_goals=goals or ["find someone who fits how I actually am"],
         life_plans=state.life_plans,
+        learned=state.learned[-MAX_LEARNED:],
     )
 
 

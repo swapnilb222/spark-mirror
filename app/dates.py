@@ -8,13 +8,16 @@ state rather than something that only lives in a browser tab.
 
 import asyncio
 import json
+import logging
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta, timezone
 
 from app.llm import LLM
 from app.models import DateEvent, Persona
 from app.orchestrator import run_date
+
+log = logging.getLogger(__name__)
 
 # The browser shows the relay countdown and posts `timeout` when it runs out, because the UI paces
 # replayed events: the server reaches the pause long before the judge sees it. This server-side
@@ -29,13 +32,18 @@ class LiveDate:
         self.done = False
         self.pending_answer: asyncio.Future | None = None
         self.partner_id: str | None = None   # whose photo the gate shows (server-side only)
+        self.human_id: str | None = None     # whose companion keeps what this date learned
         self.gate_open = False               # between photo_gate and photo_answer
         self.revealed = False                # the verdict unlocked the intro
 
 
 class DateHub:
-    def __init__(self, db: sqlite3.Connection, llm: LLM) -> None:
+    def __init__(self, db: sqlite3.Connection, llm: LLM,
+                 on_event: Callable[[DateEvent, LiveDate], None] | None = None) -> None:
+        """`on_event` sees every event as it is emitted (app/main.py keeps `learned` answers
+        with it); a failure there is logged and never stops the date."""
         self.db, self.llm = db, llm
+        self.on_event = on_event
         self.dates: dict[str, LiveDate] = {}
         self.tasks: set[asyncio.Task] = set()
 
@@ -52,6 +60,7 @@ class DateHub:
         self.db.commit()
         self.dates[date_id] = LiveDate()
         self.dates[date_id].partner_id = b.id
+        self.dates[date_id].human_id = a.id
         task = asyncio.create_task(self._run(date_id, a, b, paper_score))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)   # keep a reference until it finishes
@@ -77,6 +86,11 @@ class DateHub:
             live.gate_open = False
         elif event.type == "verdict":
             live.revealed = bool(event.payload.get("intro_unlocked"))
+        if self.on_event:
+            try:
+                self.on_event(event, live)
+            except Exception:
+                log.exception("on_event failed for %s %s", event.date_id, event.type)
         async with live.changed:
             live.events.append(event)
             live.changed.notify_all()

@@ -187,6 +187,12 @@ def mutually_interested(a: Persona, b: Persona) -> bool:
     return b.gender in a.interested_in and a.gender in b.interested_in
 
 
+def goals_compatible(a: Persona, b: Persona) -> bool:
+    """Someone after something long-term is never matched with someone after something short-term;
+    "open to either" fits both. Short-term is a goal like any other, not a lesser one."""
+    return {a.relationship_goal, b.relationship_goal} != {"long_term", "short_term"}
+
+
 def _handshake() -> Callable:
     # Imported lazily: the handshake module is built in parallel, and tests swap it out.
     from app.handshake import run_handshake
@@ -197,6 +203,9 @@ def _candidate(human: Persona, match: Persona, handshake: Callable) -> MatchCand
     if not mutually_interested(human, match):
         return MatchCandidate(**_card(match), paper_score=0,
                               status="filtered_preferences", reason="Not mutually interested")
+    if not goals_compatible(human, match):
+        return MatchCandidate(**_card(match), paper_score=0,
+                              status="filtered_preferences", reason="Looking for different things")
     paper = paper_score(human, match)
     result = handshake(human, match)
     if not result.passed:

@@ -38,7 +38,7 @@ from starlette.datastructures import UploadFile
 
 from app.db import ROOT
 from app.images import MAX_UPLOAD_BYTES, ImageRejected, clean_jpeg
-from app.models import Dealbreaker, Gender, Paper, Persona, Twin
+from app.models import Dealbreaker, Gender, Paper, Persona, RelationshipGoal, Twin
 from app.verification import get_verifier
 
 SESSION_COOKIE = "sm_session"
@@ -248,6 +248,8 @@ class ProfileIn(BaseModel):
     interests: list[Short] = Field(max_length=8)
     facts: FactsIn
     dealbreakers: list[FactKey] = Field(max_length=4)
+    # Older clients that don't send it get long-term, the most common choice.
+    relationship_goal: RelationshipGoal = "long_term"
 
 
 # ---------------------------------------------------------------- sessions + guards
@@ -332,7 +334,8 @@ def _profile_json(db: sqlite3.Connection, persona_id: str | None) -> dict | None
             "city": p.get("city"), "job": p.get("job"), "headline": paper.get("headline", ""),
             "self_traits": paper.get("self_traits", []), "values": paper.get("values", []),
             "interests": paper.get("interests", []), "facts": p.get("facts", {}),
-            "dealbreakers": [d["fact"] for d in p.get("dealbreakers", [])]}
+            "dealbreakers": [d["fact"] for d in p.get("dealbreakers", [])],
+            "relationship_goal": p.get("relationship_goal") or "long_term"}
 
 
 def _age(born: date, today: date | None = None) -> int:
@@ -424,7 +427,7 @@ def _persona_from_profile(user: sqlite3.Row, persona_id: str, profile: ProfileIn
         id=persona_id, role="user", name=user["name"],
         age=_age(date.fromisoformat(user["birthdate"])), job=profile.job, city=profile.city,
         gender=profile.gender, interested_in=list(dict.fromkeys(profile.interested_in)),
-        facts=profile.facts.model_dump(),
+        facts=profile.facts.model_dump(), relationship_goal=profile.relationship_goal,
         dealbreakers=[Dealbreaker(fact=f, rejects=FACT_DEALBREAKERS[f][0],
                                   label=FACT_DEALBREAKERS[f][1])
                       for f in dict.fromkeys(profile.dealbreakers)],

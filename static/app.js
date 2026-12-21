@@ -42,7 +42,7 @@ const SPEEDS = { '1x': 1, '2x': 2, skip: Infinity };
 
 const ONBOARDING_EVENTS = ['message', 'trait', 'dealbreaker', 'accuracy', 'done', 'error'];
 const DATE_EVENTS = ['status', 'handshake', 'director', 'turn', 'guardrail', 'pause', 'resume',
-  'checkpoint', 'vote', 'photo_gate', 'photo_answer', 'verdict', 'reveal', 'error'];
+  'checkpoint', 'learned', 'vote', 'photo_gate', 'photo_answer', 'verdict', 'reveal', 'error'];
 
 const CLASH_LABELS = {
   MIRROR_TRAP: 'Mirror Trap',
@@ -104,7 +104,7 @@ const LANE_COLORS = ['#338ced', '#f0609e'];
 // human rhythm so a judge can actually read along.
 const DATE_EVENT_DELAYS = {
   status: 0, handshake: 900, director: 1300, guardrail: 900, pause: 600, resume: 500,
-  checkpoint: 400, vote: 900, photo_gate: 800, photo_answer: 900, verdict: 1200, reveal: 900, error: 0,
+  checkpoint: 400, learned: 400, vote: 900, photo_gate: 800, photo_answer: 900, verdict: 1200, reveal: 900, error: 0,
 };
 const ONBOARDING_EVENT_DELAYS = { trait: 550, dealbreaker: 450, accuracy: 150, done: 300, error: 0 };
 
@@ -142,6 +142,14 @@ const FACT_QUESTIONS = [
   { key: 'rude_to_staff', ask: "I'm sometimes rude to waiters, drivers, staff", rejects: 'Someone who is rude to service staff', label: 'Rudeness to service staff' },
   { key: 'wants_long_term', ask: "I'm looking for something long-term", rejects: 'Someone who does not want anything long-term', label: 'Not wanting anything long-term' },
 ];
+/** What someone is looking for. Neutral wording on purpose: none of these is the "right" answer. */
+const RELATIONSHIP_GOALS = [
+  { value: 'long_term', label: 'Something long-term' },
+  { value: 'short_term', label: 'Something short-term' },
+  { value: 'open', label: 'Open to either' },
+];
+/** The yes/no list in the profile form: long-term is now answered by the goal above it. */
+const FORM_FACT_QUESTIONS = FACT_QUESTIONS.filter(q => q.key !== 'wants_long_term');
 const PROFILE_CHIP_GROUPS = [
   { field: 'self_traits', title: 'How I would describe myself', hint: 'e.g. curious, easygoing' },
   { field: 'values', title: 'What matters to me', hint: 'e.g. honesty, family' },
@@ -158,7 +166,7 @@ const SIGNED_IN_HINT = 'sparkMirrorSignedIn';   // so a visitor who never signed
 
 function emptyProfileForm() {
   return {
-    gender: '', interested_in: [], city: '', job: '', headline: '',
+    gender: '', interested_in: [], relationship_goal: '', city: '', job: '', headline: '',
     self_traits: [], values: [], interests: [],
     facts: { smokes: null, drinks_heavily: null, rude_to_staff: null, wants_long_term: null },
     dealbreakers: [],
@@ -401,13 +409,15 @@ function createFixtureApi() {
    * and a "No, not for me" at the final checkpoint withholds the intro, as the server would.
    */
   async function playDate(events, emit) {
-    let lastAnswer = null;      // {answer, chip, source, valence} from the latest pause
+    let lastAnswer = null;      // {answer, chip, source, valence} from the latest checkpoint pause
+    let lastAsk = null;         // the human's answer to the latest twin ask
     let humanSaidNo = false;
     let gateNo = null;          // set once the photo gate is answered "no" (or times out)
     for (const recorded of events) {
       await sleep(FIXTURE_SEND_GAP_MS);
       let event = recorded;
       if (event.type === 'checkpoint' && lastAnswer) event = withMyAnswer(event, lastAnswer);
+      if (event.type === 'learned' && lastAsk) event = { ...event, payload: { ...event.payload, answer: lastAsk.answer } };
       if (event.type === 'photo_answer') event = withMyGateAnswer(event, gateNo);
       if (event.type === 'verdict' && (humanSaidNo || gateNo)) {
         const summary = gateNo ? `${event.payload.summary} ${gateNo.sentence}` : event.payload.summary;
@@ -429,10 +439,16 @@ function createFixtureApi() {
       const { answer, source } = await waitForRelay(event.date_id);
       const chips = event.payload.chips ?? [];
       const chip = chips.includes(answer) ? answer : null; // which recorded branch
-      const { checkpoint, turn } = event.payload;
+      const { checkpoint, turn, kind = 'checkpoint' } = event.payload;
+      if (kind === 'twin_ask') {
+        // A twin ask has no scored checkpoint: it only changes what the twin knows.
+        lastAsk = { answer, source };
+        emit({ type: 'resume', date_id: event.date_id, payload: { kind, turn, answer, source, chip } });
+        continue;
+      }
       lastAnswer = { answer, chip, source, valence: fixtureValence(checkpoint, chips, chip) };
       if (checkpoint === FINAL_CHECKPOINT && chip === chips[chips.length - 1]) humanSaidNo = true;
-      emit({ type: 'resume', date_id: event.date_id, payload: { turn, checkpoint, answer, source, chip } });
+      emit({ type: 'resume', date_id: event.date_id, payload: { kind, turn, checkpoint, answer, source, chip } });
     }
   }
 
@@ -960,6 +976,7 @@ function newLane(dateId, index, candidate) {
     handshake: null,
     pause: null,               // {turn, checkpoint, question, chips, deadline_s, endsAt, sent, answer}
     checkpoints: [],           // `checkpoint` events: both humans' answers (curtain shows both)
+    learned: [],               // `learned` events: what the companion picked up from this date's questions
     gate: null,                // the photo gate: {question, chips, summary, ..., endsAt, sent, photo}
     gateAnswer: null,          // `photo_answer`: both humans' answers and whether they met
     verdict: null,
@@ -1015,6 +1032,7 @@ document.addEventListener('alpine:init', () => {
 
     // ---- dates
     lanes: [],
+    thread: [],                // the companion's chat on the dates screen: {key, text, chips, answer, closed}
     relayDrafts: {},           // date_id → free-text answer being typed
     relayAnswers: {},          // checkpointKey → the human's answer, reused for the other date
 
@@ -1039,7 +1057,7 @@ document.addEventListener('alpine:init', () => {
 
     // shared helpers exposed to the template
     CLASH_LABELS, CLASH_EXPLAINERS, GUARDRAIL_LABELS, PICK_LABELS, DIRECTOR_ICONS, TOTAL_TURNS, MAX_RELAY_TEXT,
-    SCENES, TOTAL_CHECKPOINTS, FINAL_CHECKPOINT, CHECKPOINT_LABELS, GENDERS, FACT_QUESTIONS, PROFILE_CHIP_GROUPS, MAX_PHOTOS, MAX_CHIPS, MAX_CHIP_CHARS,
+    SCENES, TOTAL_CHECKPOINTS, FINAL_CHECKPOINT, CHECKPOINT_LABELS, GENDERS, FACT_QUESTIONS, FORM_FACT_QUESTIONS, RELATIONSHIP_GOALS, PROFILE_CHIP_GROUPS, MAX_PHOTOS, MAX_CHIPS, MAX_CHIP_CHARS,
 
     init() {
       runtime.clock = setInterval(() => { this.now = Date.now(); }, 250);
@@ -1232,6 +1250,7 @@ document.addEventListener('alpine:init', () => {
       this.lanes = dateIds.map((id, i) => newLane(id, i, this.matches.find(m => m.pick === picks[i])));
       this.relayDrafts = Object.fromEntries(dateIds.map(id => [id, '']));
       this.relayAnswers = {};
+      this.thread = [];
       this.screen = 'dates';
       this.$nextTick(() => {
         runtime.chart?.destroy();
@@ -1284,6 +1303,7 @@ document.addEventListener('alpine:init', () => {
           lane.pause = null;
         },
         checkpoint: () => { lane.checkpoints.push(payload); },
+        learned: () => this.applyLearned(lane, payload),
         vote: () => {}, // curtain-only; the verdict repeats the votes for the product view
         photo_gate: () => this.startGate(lane, payload),
         photo_answer: () => this.applyPhotoAnswer(lane, payload),
@@ -1340,25 +1360,44 @@ document.addEventListener('alpine:init', () => {
       renameChartLane(runtime.chart, lane.index, `${payload.name} · ${PICK_LABELS[lane.pick] ?? 'date'}`);
     },
 
-    // ---- checkpoints (the companion checks in with the human while a date is paused)
+    // ---- the companion's check-ins (a date pauses; the human just sees their companion chatting)
+
+    /** What the companion picked up: kept on the lane for the curtain, and added to the twin card. */
+    applyLearned(lane, payload) {
+      lane.learned.push(payload);
+      const known = this.twinView?.learned;
+      if (!known || (known[0]?.question === payload.question && known[0]?.answer === payload.answer)) return;
+      known.unshift({ question: payload.question, answer: payload.answer, kind: payload.kind, at: new Date().toISOString() });
+    },
+
+    threadEntry(key) {
+      return this.thread.find(entry => entry.key === key) ?? null;
+    },
+
+    /** The date lane whose pause this thread entry is waiting on (null once it is answered). */
+    openLaneFor(entry) {
+      return this.lanes.find(lane => lane.pause && !lane.pause.sent && checkpointKey(lane) === entry.key) ?? null;
+    },
+
+    entryOpen(entry) {
+      return entry.answer == null && !entry.closed && Boolean(this.openLaneFor(entry));
+    },
 
     get pausedLanes() {
       return this.lanes.filter(lane => lane.pause);
     },
 
     /**
-     * One card per checkpoint. Both dates reach the café mix-up, so without this the companion
-     * would ask the same thing twice; one answer steers the twin on every date. The final
-     * checkpoint ("would you want to meet them?") is about one person, so it is one card per date.
+     * Only the final checkpoint ("would you want to meet them?") is an explicit card: it is a
+     * decision about one person, so one card per date. Every other question (check-ins 1–3 and the
+     * twin's own asks) reaches the human as a chat bubble in the companion thread.
      */
     get relayCards() {
-      const seen = new Set();
-      return this.pausedLanes.filter(lane => {
-        const key = checkpointKey(lane);
-        if (lane.pause.sent || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      return this.pausedLanes.filter(lane => this.isFinalCheckpoint(lane) && !lane.pause.sent);
+    },
+
+    get threadVisible() {
+      return this.thread.length > 0;
     },
 
     isFinalCheckpoint(lane) {
@@ -1405,10 +1444,21 @@ document.addEventListener('alpine:init', () => {
       lane.state = 'awaiting_human';
       lane.pause = { ...payload, endsAt: Date.now() + deadlineMs, sent: false, answer: '' };
       clearRelayTimer(lane.id);
+      const key = checkpointKey(lane);
+      if (!this.isFinalCheckpoint(lane) && !this.threadEntry(key)) {
+        // One companion bubble per question, even when both dates ask it.
+        this.thread.push({ key, text: payload.question, chips: [...(payload.chips ?? [])], answer: null, closed: false });
+        this.scrollToBottom('[data-scroll="thread"]');
+      }
       // Already answered on the other date: the human told us once, don't ask again.
-      const known = this.relayAnswers[checkpointKey(lane)];
+      const known = this.relayAnswers[key];
       if (known) {
         this.sendRelayAnswer(lane, known);
+        return;
+      }
+      if (this.threadEntry(key)?.closed) {   // the other date already waited this question out
+        lane.pause.sent = true;
+        this.postRelay(lane, { answer: '', timeout: true });
         return;
       }
       runtime.relayTimers.set(lane.id, setTimeout(() => this.relayTimedOut(lane), deadlineMs));
@@ -1419,6 +1469,8 @@ document.addEventListener('alpine:init', () => {
       runtime.relayTimers.delete(lane.id);
       if (!lane.pause || lane.pause.sent) return;
       lane.pause.sent = true;
+      const entry = this.threadEntry(checkpointKey(lane));
+      if (entry && entry.answer == null) entry.closed = true;
       this.postRelay(lane, { answer: '', timeout: true });
     },
 
@@ -1429,6 +1481,11 @@ document.addEventListener('alpine:init', () => {
       const key = checkpointKey(lane);
       this.relayAnswers[key] = text;
       this.relayDrafts[lane.id] = '';
+      const entry = this.threadEntry(key);
+      if (entry) {
+        entry.answer = text;
+        this.scrollToBottom('[data-scroll="thread"]');
+      }
       for (const waiting of this.pausedLanes) {
         if (checkpointKey(waiting) === key && !waiting.pause.sent) {
           this.sendRelayAnswer(waiting, text);
@@ -1565,13 +1622,25 @@ document.addEventListener('alpine:init', () => {
       return {
         waiting: 'Getting ready…',
         running: lane.turn ? `Turn ${lane.turn} of ${TOTAL_TURNS} · ${sceneFor(lane.turn).label}` : 'Saying hello…',
+        // Only the photo check and the final "meet them?" are announced; every other pause
+        // looks like the date carrying on while your companion chats with you.
         awaiting_human: lane.gate && !lane.gateAnswer
           ? 'Both twins said yes · waiting for your answer'
-          : lane.pause?.checkpoint
-          ? `Paused · checkpoint ${lane.pause.checkpoint} of ${TOTAL_CHECKPOINTS}, your companion is asking you`
-          : 'Paused · your companion has a quick question',
+          : this.isFinalCheckpoint(lane)
+          ? 'The date is over · waiting for your answer'
+          : lane.turn ? `Turn ${lane.turn} of ${TOTAL_TURNS} · ${sceneFor(lane.turn).label}` : 'Saying hello…',
         done: 'Date finished',
       }[lane.state] ?? lane.state;
+    },
+
+    /** True only for decisions about the date itself (photo check, final "meet them?"). */
+    laneNeedsYou(lane) {
+      return lane.state === 'awaiting_human' && Boolean((lane.gate && !lane.gateAnswer) || this.isFinalCheckpoint(lane));
+    },
+
+    /** The green "live" dot: running, or paused for a casual question (which must not look paused). */
+    laneIsLive(lane) {
+      return lane.state === 'running' || (lane.state === 'awaiting_human' && !this.laneNeedsYou(lane));
     },
 
     laneProgress(lane) {
@@ -1786,7 +1855,7 @@ document.addEventListener('alpine:init', () => {
       Object.assign(this, {
         screen: 'landing', human: null, chat: [], formingTraits: [], accuracy: 0, onboardingDone: false,
         formingDealbreakers: [], dealbreakers: [],
-        twinView: null, matches: [], lanes: [], relayDrafts: {}, relayAnswers: {},
+        twinView: null, matches: [], lanes: [], thread: [], relayDrafts: {}, relayAnswers: {},
         curtainOpen: false, notice: null, menuOpen: false, deleteOpen: false, formError: '',
       });
       if (this.mode === 'offline') this.loadLanding();
@@ -1937,6 +2006,7 @@ document.addEventListener('alpine:init', () => {
           values: [...saved.values], interests: [...saved.interests],
           facts: { ...this.profileForm.facts, ...saved.facts }, dealbreakers: [...saved.dealbreakers],
           city: saved.city ?? '', job: saved.job ?? '',
+          relationship_goal: saved.relationship_goal ?? 'long_term',
         });
         return;
       }
@@ -1959,6 +2029,11 @@ document.addEventListener('alpine:init', () => {
       const at = list.indexOf(gender);
       if (at >= 0) list.splice(at, 1);
       else list.push(gender);
+    },
+
+    setGoal(value) {
+      this.formError = '';
+      this.profileForm.relationship_goal = value;
     },
 
     setFact(key, value) {
@@ -1993,7 +2068,8 @@ document.addEventListener('alpine:init', () => {
       if (!f.interested_in.length) missing.push('who you are interested in');
       if (!f.city.trim() || !f.job.trim()) missing.push('your city and job');
       if (!f.headline.trim()) missing.push('a headline');
-      if (FACT_QUESTIONS.some(q => f.facts[q.key] === null)) missing.push('yes or no for all four questions');
+      if (!f.relationship_goal) missing.push('what you are looking for');
+      if (FORM_FACT_QUESTIONS.some(q => f.facts[q.key] === null)) missing.push('yes or no for all three questions');
       if (missing.length) {
         this.formError = `Please add ${missing.join(', ')}.`;
         return;
@@ -2002,7 +2078,10 @@ document.addEventListener('alpine:init', () => {
         const { user } = await accountRequest('PUT', '/api/me/profile', {
           gender: f.gender, interested_in: [...f.interested_in], city: f.city.trim(), job: f.job.trim(),
           headline: f.headline.trim(), self_traits: [...f.self_traits], values: [...f.values],
-          interests: [...f.interests], facts: { ...f.facts }, dealbreakers: [...f.dealbreakers],
+          interests: [...f.interests], relationship_goal: f.relationship_goal,
+          // the server keeps this in step with the goal; short-term is the only "no"
+          facts: { ...f.facts, wants_long_term: f.relationship_goal !== 'short_term' },
+          dealbreakers: [...f.dealbreakers],
         });
         this.setUser(user);
         this.screen = user.photos.length ? 'account' : 'photos';
