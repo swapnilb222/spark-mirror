@@ -429,4 +429,4 @@ def test_an_ask_about_the_human_instead_of_to_them_is_dropped():
 def test_the_invitation_speaks_to_the_human_and_its_example_is_off_topic():
     text = ask_invite(CAST["maya"], required=True)
     assert "MUST" in text and 'as \\"you\\"'.replace("\\", "") in text.replace("\\", "")
-    assert "surprises" in text and "kids soon" not in text
+    assert "surprises" not in text and "kids soon" not in text   # nothing to copy

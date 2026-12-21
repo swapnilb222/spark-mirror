@@ -559,16 +559,15 @@ def ask_invite(persona: Persona, required: bool = False) -> str:
     gaps = "money, faith, family" if persona.twin.life_plans else "the next few years (a move, kids), money, faith"
     need = ("your reply this turn MUST include an \"ask_human\" field" if required
             else "you may add an \"ask_human\" field")
-    example = ('{"about": "' + ASK_EXAMPLE_ABOUT.replace("NAME", name) + '", "question": '
-               '"Quick one: do you actually like surprises, or secretly hate them?", '
-               '"chips": ["Love them", "Depends who plans them", "Honestly, hate them"]}')
     return (f"<private_note>You were built from a short chat, so your record of {name} has gaps "
             f"(e.g. {gaps}). {need[0].upper()}{need[1:]}: {name}'s companion texts them one "
-            f"casual question and tells you the answer before your next turn. Topic: something "
-            f"THIS date is touching that your record doesn't settle. Write it TO {name} as "
-            f"\"you\" (never their name), standalone, never mentioning a date, another person or "
-            f"what just happened. Chips: 2-3 short answers, most likely first. Shape (other "
-            f"topic!): \"ask_human\": {example}. Still answer your date as usual."
+            f"casual question and tells you the answer before your next turn. \"ask_human\" is "
+            f"an object with \"about\" (what you want to find out about {name} themselves, "
+            f"not about your date, max 12 words: a topic this date is touching that your record "
+            f"doesn't settle), \"question\" (the text, written TO {name} as \"you\", never "
+            f"their name; casual, general and standalone, as if out of the blue; never mentions "
+            f"a date, this, another person or what just happened) and \"chips\" (2-3 short "
+            f"answers in {name}'s voice, most likely first). Still answer your date as usual."
             + ("" if required else " Leave ask_human out if your record already answers "
                "everything in play.") + "</private_note>")
 
